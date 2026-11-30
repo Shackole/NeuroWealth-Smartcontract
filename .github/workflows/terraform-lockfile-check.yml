@@ -72,7 +72,7 @@ jobs:
           echo "✅ Lockfile versions match versions.tf pins"
 
       - name: Detect lockfile drift via terraform init
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "1.5.7"
 
