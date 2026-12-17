@@ -2,7 +2,18 @@
 
 import { useState } from 'react';
 
-export function AccountAddress({ address }: { address: string }) {
+export function formatWalletAddress(address: string, abbreviate = false): string {
+  if (!abbreviate || address.length <= 12) return address;
+  return `${address.slice(0, 6)}…${address.slice(-6)}`;
+}
+
+export function AccountAddress({
+  address,
+  abbreviate = false,
+}: {
+  address: string;
+  abbreviate?: boolean;
+}) {
   const [status, setStatus] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
 
   async function copyAddress() {
@@ -17,7 +28,11 @@ export function AccountAddress({ address }: { address: string }) {
 
   return (
     <div>
-      <p className="select-all break-all font-mono text-slate-400">{address}</p>
+      <p className="select-all break-all font-mono text-slate-400">
+        <bdi dir="ltr" style={{ unicodeBidi: 'isolate' }}>
+          {formatWalletAddress(address, abbreviate)}
+        </bdi>
+      </p>
       <button
         type="button"
         disabled={status === 'copying'}
