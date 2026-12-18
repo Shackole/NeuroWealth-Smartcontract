@@ -131,14 +131,25 @@ jobs:
             --build-env NEXT_PUBLIC_VAULT_CONTRACT_ID="$NEXT_PUBLIC_VAULT_CONTRACT_ID"
 
       - name: Deploy agent to Railway staging service
+        id: deploy-agent
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
           RAILWAY_STAGING_SERVICE: ${{ vars.RAILWAY_STAGING_SERVICE }}
         run: |
           set -euo pipefail
           npm install --global @railway/cli
+          rollout_started_at_ms="$(date +%s%3N)"
+          echo "rollout_started_at_ms=$rollout_started_at_ms" >> "$GITHUB_OUTPUT"
           railway up agent --service "$RAILWAY_STAGING_SERVICE" \
             --environment staging --ci
+
+      - name: Verify staging agent readiness
+        env:
+          DEPLOYMENT_BASE_URL: ${{ secrets.RAILWAY_PROJECT_URL_STAGING }}
+          ROLLOUT_STARTED_AT_MS: ${{ steps.deploy-agent.outputs.rollout_started_at_ms }}
+          MAX_RETRIES: '30'
+          RETRY_DELAY: '10'
+        run: bash scripts/wait-for-agent-readiness.sh
 
   staging-e2e:
     name: Run Playwright against staging
