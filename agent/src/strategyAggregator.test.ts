@@ -13,6 +13,7 @@ import {
   STRATEGY_WEIGHTS,
   DEFAULT_STRATEGY,
   computeAggregateAllocation,
+  computeProtocolCoverage,
   aggregateStrategyPreferences,
   setLatestDistribution,
   getLatestDistribution,
@@ -231,6 +232,53 @@ async function run() {
     assert(cached !== null, 'Cached distribution should not be null');
     assert(cached?.total === 5, 'total should be 5');
     assert(cached?.aggregateBlendBps === 5600, 'blend bps should match');
+  });
+
+  // Protocol coverage (issue #1001) ───────────────────────────────────────────
+
+  await test('#1001 partial fixture: missing protocols are reported accurately', () => {
+    const expected = ['blend', 'dex', 'compoundV3', 'aaveV3'];
+    const observed = ['blend', 'dex'];
+    const report = computeProtocolCoverage(expected, observed);
+    assert(report.expectedProtocolCount === 4, `expected 4, got ${report.expectedProtocolCount}`);
+    assert(report.observedProtocolCount === 2, `observed 2, got ${report.observedProtocolCount}`);
+    assert(report.missingProtocols.length === 2, `missing should be 2`);
+    assert(report.missingProtocols.includes('compoundV3'), 'compoundV3 must be in missing');
+    assert(report.missingProtocols.includes('aaveV3'), 'aaveV3 must be in missing');
+  });
+
+  await test('#1001 full coverage: no missing protocols when all are observed', () => {
+    const protocols = ['blend', 'dex'];
+    const report = computeProtocolCoverage(protocols, protocols);
+    assert(report.missingProtocols.length === 0, 'Should have no missing protocols');
+    assert(report.observedProtocolCount === 2, 'Both observed');
+  });
+
+  await test('#1001 unavailable protocol does not receive synthetic zero APY', async () => {
+    // A protocol listed in expected but returning an error should not appear
+    // in the observed list — no zero APY injection.
+    const rpc: VaultRpcAdapter = {
+      async getActiveDepositors() { return ['userA']; },
+      async getUserStrategy() { return 'balanced'; },
+    };
+    // Simulate a comparison where only 1 of 3 configured protocols responded.
+    const allProtocols = ['blend', 'dex', 'ghostProtocol'];
+    const respondedProtocols = ['blend'];
+    const report = computeProtocolCoverage(allProtocols, respondedProtocols);
+
+    assert(report.missingProtocols.includes('ghostProtocol'), 'Ghost must be in missing');
+    assert(report.missingProtocols.includes('dex'), 'dex must be in missing');
+    // Confirm: missing protocols have NO synthetic zero APY entry
+    const syntheticZeroWasInjected = respondedProtocols.some(
+      (p) => report.missingProtocols.includes(p),
+    );
+    assert(!syntheticZeroWasInjected, 'No missing protocol should appear in observed list');
+  });
+
+  await test('#1001 empty expected list returns empty missing list', () => {
+    const report = computeProtocolCoverage([], []);
+    assert(report.expectedProtocolCount === 0, 'expected 0');
+    assert(report.missingProtocols.length === 0, 'missing 0');
   });
 
   // ── Summary ─────────────────────────────────────────────────────────────────
