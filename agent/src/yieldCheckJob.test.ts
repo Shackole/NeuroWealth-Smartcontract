@@ -11,6 +11,7 @@ import {
   YieldCheckConfig,
   YieldCheckHooks,
   YieldCheckResult,
+  detectMixedNetworks,
 } from './yieldCheckJob';
 import { ProtocolYieldData } from './yieldComparison';
 
@@ -401,6 +402,84 @@ await test('start() and stop() manage the timer lifecycle', async () => {
   assert.strictEqual(job.isRunning(), true, 'should be running after start');
   job.stop();
   assert.strictEqual(job.isRunning(), false, 'should not be running after stop');
+});
+
+// ── Network isolation (issue #1003) ───────────────────────────────────────────
+
+await test('#1003 detectMixedNetworks: single-network observations return null', () => {
+  const obs = [
+    { protocolId: 'blend', network: 'testnet' },
+    { protocolId: 'dex',   network: 'testnet' },
+  ];
+  const result = detectMixedNetworks(obs);
+  assert.strictEqual(result, null, 'Same network should not be flagged');
+});
+
+await test('#1003 detectMixedNetworks: mixed networks return diagnostic string', () => {
+  const obs = [
+    { protocolId: 'blend', network: 'mainnet'  },
+    { protocolId: 'dex',   network: 'testnet'  },
+  ];
+  const result = detectMixedNetworks(obs);
+  assert.ok(result !== null, 'Mixed networks must be flagged');
+  assert.ok(result?.includes('mainnet'), 'Diagnostic must mention mainnet');
+  assert.ok(result?.includes('testnet'), 'Diagnostic must mention testnet');
+  assert.ok(result?.includes('blend'),   'Diagnostic must name blend');
+  assert.ok(result?.includes('dex'),     'Diagnostic must name dex');
+});
+
+await test('#1003 detectMixedNetworks: missing network defaults to testnet (safe fallback)', () => {
+  // Legacy adapters that don't set `network` are treated as testnet.
+  const obs = [
+    { protocolId: 'blend' },              // no network field
+    { protocolId: 'dex', network: 'testnet' },
+  ];
+  const result = detectMixedNetworks(obs);
+  assert.strictEqual(result, null, 'Absent network should default to testnet — no conflict');
+});
+
+await test('#1003 detectMixedNetworks: empty list returns null', () => {
+  assert.strictEqual(detectMixedNetworks([]), null);
+});
+
+await test('#1003 mixed-network observations produce no rebalance and a diagnostic', async () => {
+  const NOW = 1_000_000;
+  const pool = makePoolStub();
+
+  const mixedHooks = makeHooks({
+    now: () => NOW,
+    apyFetchers: {
+      blend: async () => ({ ...blendApyData(), network: 'mainnet', fetchedAt: NOW }),
+      dex:   async () => ({ ...dexApyData(),   network: 'testnet', fetchedAt: NOW }),
+    },
+  });
+
+  const job = new YieldCheckJob(makeConfig(), mixedHooks, pool);
+  const result = await job.runOnce();
+
+  assert.strictEqual(result.rebalanceTriggered, false, 'Should not rebalance with mixed networks');
+  assert.strictEqual(result.skipReason, 'mixed_network_observations', 'Skip reason must be mixed_network_observations');
+  assert.ok(result.error?.includes('Mixed-network'), 'Error must include diagnostic');
+});
+
+await test('#1003 matching-network observations still reach evaluation', async () => {
+  const NOW = 1_000_000;
+  const pool = makePoolStub();
+
+  const sameNetworkHooks = makeHooks({
+    now: () => NOW,
+    apyFetchers: {
+      blend: async () => ({ ...blendApyData(), network: 'testnet', fetchedAt: NOW }),
+      dex:   async () => ({ ...dexApyData(),   network: 'testnet', fetchedAt: NOW }),
+    },
+  });
+
+  const job = new YieldCheckJob(makeConfig(), sameNetworkHooks, pool);
+  const result = await job.runOnce();
+
+  // Both protocols are on testnet — evaluation proceeds normally.
+  assert.notStrictEqual(result.skipReason, 'mixed_network_observations',
+    'Same-network observations must not be rejected');
 });
 
 // ── Summary ────────────────────────────────────────────────────────────────────

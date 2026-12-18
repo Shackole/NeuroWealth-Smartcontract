@@ -47,6 +47,7 @@ const yieldSkipCounts = {
   submission_outcome_uncertain: 0, // Reconciliation could not confirm submission.
   rebalance_submission_failed: 0, // Submission returned an error.
   evaluation_failed: 0, // Evaluation threw before returning a decision.
+  mixed_network_observations: 0, // Observations from different networks — issue #1003.
 };
 
 export type YieldSkipReason = keyof typeof yieldSkipCounts;
