@@ -3,7 +3,7 @@ name: Terraform
 # CI/CD pipeline for NeuroWealth Terraform infrastructure (#119).
 #
 # Triggers:
-#   - Pull request touching infra/**  → fmt + validate + plan (comment on PR)
+#   - Pull request touching infra/**  → fmt + validate + action-count summary
 #   - Push to main touching infra/**  → plan + apply (requires manual approval)
 #
 # Required secrets (Settings → Secrets → Actions):
@@ -19,6 +19,7 @@ on:
     paths:
       - "infra/**"
       - ".github/workflows/terraform.yml"
+      - "scripts/summarize-terraform-plan.py"
   push:
     branches:
       - main
@@ -29,7 +30,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write  # needed to post plan as PR comment
 
 env:
   TF_VERSION: "1.5.7"
@@ -90,7 +90,6 @@ jobs:
         uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: ${{ env.TF_VERSION }}
-          terraform_wrapper: true
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v6
@@ -115,74 +114,20 @@ jobs:
         env:
           TF_VAR_railway_token: ${{ secrets.RAILWAY_TOKEN }}
         run: |
-          terraform plan \
+          if terraform plan \
             -out=tfplan \
             -no-color \
             -input=false \
-            2>&1 | tee plan_output.txt
-          echo "exit_code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
-
-      - name: Upload plan artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: terraform-plan
-          path: ${{ env.TF_WORKING_DIR }}/tfplan
-          retention-days: 7
-
-      - name: Post plan as PR comment
-        uses: actions/github-script@v9
-        if: always()
-        with:
-          script: |
-            const fs = require('fs');
-            const planOutput = fs.readFileSync(
-              '${{ env.TF_WORKING_DIR }}/plan_output.txt', 'utf8'
-            ).slice(0, 60000); // GitHub comment limit
-
-            const status = '${{ steps.plan.outputs.exit_code }}' === '0'
-              ? '✅ Plan succeeded'
-              : '❌ Plan failed';
-
-            const body = [
-              `## Terraform Plan — ${status}`,
-              '',
-              '<details><summary>Show plan output</summary>',
-              '',
-              '```hcl',
-              planOutput,
-              '```',
-              '',
-              '</details>',
-              '',
-              `*Triggered by @${{ github.actor }} on \`${{ github.head_ref }}\`*`,
-            ].join('\n');
-
-            const { data: comments } = await github.rest.issues.listComments({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-            });
-
-            const existingComment = comments.find(
-              (c) => c.user.login === 'github-actions[bot]' &&
-                     c.body.includes('## Terraform Plan')
-            );
-
-            if (existingComment) {
-              await github.rest.issues.updateComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                comment_id: existingComment.id,
-                body,
-              });
-            } else {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: context.issue.number,
-                body,
-              });
-            }
+            > "$RUNNER_TEMP/terraform-plan.log" 2>&1; then
+            echo "Terraform plan completed; detailed values are suppressed."
+          else
+            status=$?
+            echo "::error::Terraform plan failed with exit code ${status}; detailed output is suppressed to avoid exposing resource values."
+            exit "$status"
+          fi
+          terraform show -json tfplan \
+            | python3 "$GITHUB_WORKSPACE/scripts/summarize-terraform-plan.py" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------------------
   # terraform-apply — applies on push to main (requires manual approval)

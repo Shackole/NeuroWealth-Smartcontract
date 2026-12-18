@@ -9,10 +9,48 @@ permissions:
   contents: read
 
 jobs:
+  verify-reproducibility:
+    name: Verify reset and seed reproducibility
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: staging_reproducibility
+          POSTGRES_PASSWORD: local-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d staging_reproducibility"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      APP_ENV: staging
+      STAGING_DATABASE_URL: postgresql://postgres:local-only-password@127.0.0.1:5432/staging_reproducibility
+      STAGING_DATABASE_HOST: 127.0.0.1
+      STAGING_DATABASE_NAME: staging_reproducibility
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install --yes postgresql-client
+      - name: Initialize the isolated schema
+        run: |
+          psql "$STAGING_DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE SCHEMA auth;
+          CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS 'SELECT NULL::uuid';
+          CREATE PUBLICATION supabase_realtime;
+          SQL
+          psql "$STAGING_DATABASE_URL" -X -v ON_ERROR_STOP=1 \
+            -f supabase/migrations/20260728000000_init_neurowealth_schema.sql
+      - name: Compare two isolated reset and seed runs
+        run: bash scripts/verify-staging-seed-reproducibility.sh
+
   reset:
     name: Reset and reseed staging Supabase
     runs-on: ubuntu-latest
     environment: staging
+    needs: verify-reproducibility
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install PostgreSQL client
