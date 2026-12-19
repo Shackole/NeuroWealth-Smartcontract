@@ -86,7 +86,7 @@ export function useApyData(network = 'unknown', strategy = 'all'): UseApyDataRes
     };
   }, [url, revision]);
 
-  const { data, pending, error } = snapshot.url === url ? snapshot : { pending: true };
+  const { data, pending, error }: Snapshot = snapshot.url === url ? snapshot : { url, pending: true };
   return {
     blend: data?.blend ?? DEFAULT_APY.blend,
     dex: data?.dex ?? DEFAULT_APY.dex,

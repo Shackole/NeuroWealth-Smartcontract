@@ -25,7 +25,7 @@ export interface ApyData {
   updatedAt: string;
 }
 
-// Cache so parallel SWR requests in the same second return the same value
+// Cache so parallel requests in the same second return the same value
 let cachedData: ApyData | null = null;
 let cacheExpiry = 0;
 const CACHE_TTL_MS = 60_000; // 1 minute server-side cache
@@ -45,18 +45,18 @@ async function fetchLiveApyData(): Promise<ApyData> {
     const res = await fetch(`${agentMetricsUrl}/apy`, {
       next: { revalidate: 60 },
     });
-    if (res.ok) {
-      const json = await res.json() as { blend?: number; dex?: number; current?: number };
-      return {
-        blend: json.blend ?? 5.2,
-        dex: json.dex ?? 9.1,
-        current: json.current ?? 8.4,
-        updatedAt: new Date().toISOString(),
-      };
+    if (!res.ok) throw new Error('APY metrics unavailable');
+    const json = await res.json() as ApyData;
+    if (![json.blend, json.dex, json.current].every(Number.isFinite)) {
+      throw new Error('Invalid APY metrics');
     }
+    return {
+      blend: json.blend,
+      dex: json.dex,
+      current: json.current,
+      updatedAt: new Date().toISOString(),
+    };
   }
-
-  if (agentMetricsUrl) throw new Error("APY metrics unavailable");
 
   // Fallback / demo values that match the README strategy ranges
   return {

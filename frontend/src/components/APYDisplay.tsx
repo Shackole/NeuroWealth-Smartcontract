@@ -96,7 +96,7 @@ function APYValue({ value, size = 'lg', colorClass = 'text-white' }: APYValuePro
  * - Shows a "Last updated" timestamp.
  * - Displays a Wi-Fi-off badge when the backend is temporarily unreachable
  *   but still renders the last-known (cached) values.
- * - Shows a subtle loading overlay while SWR is re-validating in the background.
+ * - Shows a subtle loading overlay while rates refresh in the background.
  */
 export const APYDisplay: React.FC<APYDisplayProps> = ({
   apyOverride,
