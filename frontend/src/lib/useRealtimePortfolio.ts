@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 
+import { useWalletStore } from './walletStore';
 import { readVaultBalance } from './vaultHelpers';
 
 interface PortfolioEvent {
@@ -50,12 +51,13 @@ const empty: PortfolioState = {
 };
 
 export function useRealtimePortfolio(options: UseRealtimePortfolioOptions = {}) {
+  const walletNetwork = useWalletStore(state => state.network);
   const {
     wsUrl = process.env.NEXT_PUBLIC_WS_URL,
     pollIntervalMs = DEFAULT_POLL_INTERVAL,
     contractId,
     accountAddress,
-    network = 'unknown',
+    network = walletNetwork,
   } = options;
   const scope = JSON.stringify([network, accountAddress, contractId]);
   const [snapshot, setSnapshot] = useState({ scope, ...empty, events: [] as PortfolioEvent[] });
@@ -177,6 +179,7 @@ export function useRealtimePortfolio(options: UseRealtimePortfolioOptions = {}) 
 
   return {
     ...(snapshot.scope === scope ? snapshot : { ...empty, events: [] }),
+    network,
     disconnect: () => setEnabled(false),
     reconnect: () => enabled ? refresh.current() : setEnabled(true),
   };

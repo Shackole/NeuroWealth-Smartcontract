@@ -15,7 +15,7 @@ export default function DashboardViewPage() {
   const [modalType, setModalType] = useState<'deposit' | 'withdraw'>('deposit');
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
 
-  const portfolio = useRealtimePortfolio({ accountAddress: publicKey ?? undefined, network: 'testnet' });
+  const portfolio = useRealtimePortfolio({ accountAddress: publicKey ?? undefined });
   const vaultState = {
     balance: portfolio.balance.total,
     strategy: 'Balanced' as const,
@@ -71,7 +71,7 @@ export default function DashboardViewPage() {
           <h2 id="portfolio-summary-heading" className="sr-only">Portfolio Summary</h2>
           {publicKey && (
             <p role="status" className={portfolio.isStale ? 'text-amber-400' : 'text-emerald-400'}>
-              Stellar Testnet · {portfolio.lastUpdate === null ? 'Waiting for a ledger balance' : (
+              Stellar {portfolio.network} · {portfolio.lastUpdate === null ? 'Waiting for a ledger balance' : (
                 <>
                   {portfolio.isStale ? 'Cached balance · Reconnecting' : 'Ledger balance'} · Updated{' '}
                   <time dateTime={new Date(portfolio.lastUpdate).toISOString()}>
@@ -109,7 +109,7 @@ export default function DashboardViewPage() {
           <LazyPortfolioChart
             data={publicKey ? chartData : []}
             defaultApy={vaultState.apy}
-            network="Stellar Testnet"
+            network={portfolio.network === 'mainnet' ? 'Stellar Mainnet' : 'Stellar Testnet'}
             isConnected={Boolean(publicKey)}
           />
         </section>
