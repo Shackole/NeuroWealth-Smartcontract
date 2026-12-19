@@ -18,6 +18,8 @@ import {
   scValToNative,
 } from '@stellar/stellar-sdk';
 
+import { beginOperation, updateOperation, useVaultProgress, vaultPassphrase, vaultNetwork } from './vaultProgress';
+import { useWalletStore } from './walletStore';
 import { getExplorerUrl } from './explorer';
 import { signWithFreighter } from '@/lib/freighter';
 import type { Strategy } from '@/lib/depositSchema';
@@ -28,8 +30,7 @@ export const STROOP = 10 ** DECIMAL_PLACES; // 1 USDC in raw units
 
 const RPC_URL =
   process.env.NEXT_PUBLIC_SOROBAN_RPC_URL || 'https://soroban-testnet.stellar.org';
-const NETWORK_PASSPHRASE =
-  process.env.NEXT_PUBLIC_SOROBAN_NETWORK_PASSPHRASE || Networks.TESTNET;
+const NETWORK_PASSPHRASE = vaultPassphrase;
 const VAULT_CONTRACT_ID =
   process.env.NEXT_PUBLIC_VAULT_CONTRACT_ID ||
   'CDLZFC3SYJYD7M6LJEFAPCHRLHAFKP6WYTHRF3EGO5CYD3EP4GZGM37T';
@@ -242,7 +243,9 @@ async function buildAndSignTx(
   const xdr = prepared.toXDR();
 
   // Sign with Freighter (non-custodial — private key stays in extension)
-  const signedXdr = await signWithFreighter(xdr, NETWORK_PASSPHRASE);
+  assertSigner(publicKey);
+  updateOperation(publicKey, { stage: 'signing' });
+  const signedXdr = await signWithFreighter(xdr, NETWORK_PASSPHRASE, publicKey);
   if (!signedXdr) {
     throw new Error('Transaction was rejected or Freighter signing failed');
   }
@@ -250,50 +253,81 @@ async function buildAndSignTx(
   return signedXdr;
 }
 
-/** Submit a signed XDR and poll until confirmed. Returns the tx hash. */
-async function submitAndConfirm(signedXdr: string): Promise<string> {
-  const server = getServer();
-
-  // Parse the signed XDR back to a transaction
-  const { Transaction } = await import('@stellar/stellar-sdk');
-  const tx = new Transaction(signedXdr, NETWORK_PASSPHRASE);
-
-  const sendResp = await server.sendTransaction(tx);
-
-  if (sendResp.status === 'ERROR') {
-    const errResult = sendResp.errorResult;
-    throw new Error(
-      errResult
-        ? `Transaction failed: ${JSON.stringify(errResult)}`
-        : 'Transaction submission failed',
-    );
+function assertSigner(wallet: string) {
+  const state = useWalletStore.getState();
+  if (!wallet || (state.publicKey && state.publicKey !== wallet) || state.networkMismatch ||
+      vaultNetwork === 'unknown' || state.network !== vaultNetwork ||
+      (NETWORK_PASSPHRASE === Networks.PUBLIC && !process.env.NEXT_PUBLIC_SOROBAN_RPC_URL)) {
+    throw new Error('Check the connected signer and vault network before signing.');
   }
+}
 
-  // Poll until confirmed (up to 30s)
-  const deadline = Date.now() + 30_000;
-  let getResp = await server.getTransaction(sendResp.hash);
-
-  while (
-    getResp.status === SorobanRpc.Api.GetTransactionStatus.NOT_FOUND &&
-    Date.now() < deadline
-  ) {
-    await new Promise((r) => setTimeout(r, 1500));
-    getResp = await server.getTransaction(sendResp.hash);
+export async function checkSubmission(wallet: string, hash: string) {
+  const update = (change: Parameters<typeof updateOperation>[1]) => {
+    const current = useVaultProgress.getState().entries.find(item => item.wallet === wallet);
+    if (current?.hash === hash && current.stage === 'submitted') updateOperation(wallet, change);
+  };
+  try {
+    const result = await getServer().getTransaction(hash);
+    if (result.status === SorobanRpc.Api.GetTransactionStatus.SUCCESS && result.ledger > 0) {
+      update({ stage: 'confirmed', ledger: result.ledger, delayed: false });
+      return 'confirmed';
+    }
+    if (result.status === SorobanRpc.Api.GetTransactionStatus.FAILED) {
+      update({ stage: 'failed', delayed: false });
+      return 'failed';
+    }
+  } catch {
+    // A status transport failure cannot establish a ledger failure.
   }
+  return 'pending';
+}
 
-  if (getResp.status === SorobanRpc.Api.GetTransactionStatus.FAILED) {
-    throw new Error('Transaction was included in a ledger but execution failed');
+async function runOperation(
+  wallet: string,
+  label: string,
+  operation: ReturnType<Contract['call']>,
+  amount?: number,
+) {
+  assertSigner(wallet);
+  const update = beginOperation(wallet, label, amount);
+  let hash: string | undefined;
+  try {
+    const xdr = await buildAndSignTx(wallet, operation);
+    assertSigner(wallet);
+    const { Transaction } = await import('@stellar/stellar-sdk');
+    const tx = new Transaction(xdr, NETWORK_PASSPHRASE);
+    if (tx.source !== wallet) throw new Error('Unexpected signing account.');
+    hash = tx.hash().toString('hex');
+    const response = await getServer().sendTransaction(tx);
+    if (response.status === 'ERROR' || response.status === 'TRY_AGAIN_LATER') {
+      hash = undefined;
+      throw new Error('RPC declined the transaction.');
+    }
+    update({ stage: 'submitted', hash });
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline) {
+      const status = await checkSubmission(wallet, hash);
+      if (status === 'confirmed') return hash;
+      if (status === 'failed') {
+        hash = undefined;
+        throw new Error('Vault execution failed on the ledger.');
+      }
+      await new Promise(resolve => setTimeout(resolve, 1500));
+    }
+    throw new Error('Confirmation delayed. Check transaction status before retrying.');
+  } catch (error) {
+    update(hash ? { stage: 'submitted', hash, delayed: true } : { stage: 'failed' });
+    throw error;
   }
+}
 
-  if (getResp.status === SorobanRpc.Api.GetTransactionStatus.NOT_FOUND) {
-    throw new Error('Transaction timed out — it may still be pending. Check the explorer.');
-  }
-
-  if (getResp.status !== SorobanRpc.Api.GetTransactionStatus.SUCCESS) {
-    throw new Error('Transaction was submitted but has not been confirmed yet. Check the explorer before retrying.');
-  }
-
-  return sendResp.hash;
+/** A dashboard deposit keeps the existing strategy. */
+export function executeVaultAction(wallet: string, type: 'deposit' | 'withdraw', amount: number) {
+  if (!Number.isFinite(amount) || amount <= 0) throw new Error('Enter a positive USDC amount.');
+  const operation = getContract().call(type, new Address(wallet).toScVal(),
+    nativeToScVal(toRawUnits(amount), { type: 'i128' }));
+  return runOperation(wallet, type, operation, amount);
 }
 
 /** Submit a real partial or full withdrawal and wait for ledger confirmation. */
@@ -314,8 +348,8 @@ export async function executeWithdrawal(
       new Address(publicKey).toScVal(),
       nativeToScVal(toRawUnits(amountUsdc), { type: 'i128' }),
     );
-  const signedXdr = await buildAndSignTx(publicKey, operation);
-  const txHash = await submitAndConfirm(signedXdr);
+  const txHash = await runOperation(publicKey, withdrawAll ? 'Withdraw all' : 'Withdraw',
+    operation, withdrawAll ? undefined : amountUsdc);
   return { txHash, newBalance: await getVaultBalance(publicKey) };
 }
 
@@ -349,8 +383,7 @@ export async function executeDeposit(
     nativeToScVal(strategySymbol, { type: 'symbol' }),
   );
 
-  const strategyXdr = await buildAndSignTx(publicKey, strategyOp);
-  const strategyHash = await submitAndConfirm(strategyXdr);
+  const strategyHash = await runOperation(publicKey, 'Set strategy', strategyOp);
 
   // ── 2. Deposit into vault ─────────────────────────────────────────────────
   const depositOp = contract.call(
@@ -359,8 +392,7 @@ export async function executeDeposit(
     nativeToScVal(rawAmount, { type: 'i128' }),
   );
 
-  const depositXdr = await buildAndSignTx(publicKey, depositOp);
-  const depositHash = await submitAndConfirm(depositXdr);
+  const depositHash = await runOperation(publicKey, 'Deposit', depositOp, amountUsdc);
 
   return { strategyHash, depositHash };
 }

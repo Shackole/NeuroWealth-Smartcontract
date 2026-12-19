@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useFreighterConnection } from '@/lib/useFreighterConnection';
+import { useWalletStore } from '@/lib/walletStore';
 import { Header } from '@/components/Header';
 import { BalanceCard } from '@/components/BalanceCard';
 import { EarningsCard } from '@/components/EarningsCard';
@@ -10,7 +12,9 @@ import { ActionModal } from '@/components/ActionModal';
 import { StrategyComparison } from '@/components/StrategyComparison';
 
 export default function DashboardViewPage() {
-  const [publicKey, setPublicKey] = useState<string | null>('GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5');
+  const publicKey = useWalletStore(state => state.publicKey);
+  const setPublicKey = useWalletStore(state => state.setPublicKey);
+  const connection = useFreighterConnection();
   const [modalType, setModalType] = useState<'deposit' | 'withdraw'>('deposit');
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
 
@@ -55,9 +59,10 @@ export default function DashboardViewPage() {
     <div className="min-h-screen bg-[#080b11] text-slate-100 flex flex-col justify-between">
       <Header
         publicKey={publicKey}
-        onConnect={() => setPublicKey('GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5')}
+        onConnect={() => void connection.connect(setPublicKey)}
         onDisconnect={() => setPublicKey(null)}
       />
+      {connection.message && <p role="status">{connection.message}</p>}
 
       <main id="main-content" className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 flex-1">
         <header className="space-y-2">
