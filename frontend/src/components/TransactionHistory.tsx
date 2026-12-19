@@ -7,8 +7,34 @@ import { groupTransactionsByDay } from '@/lib/transactionDays';
 import { getExplorerUrl } from '@/lib/explorer';
 import { useWalletStore } from '@/lib/walletStore';
 
+import { useTransactionHistory } from '@/lib/usePortfolio';
+
+export function PortfolioHistory({ wallet }: { wallet: string | null }) {
+  const network = useWalletStore(state => state.network);
+  const { rows, status, loadMore } = useTransactionHistory(wallet, network);
+  if (!wallet) return <p>Connect a wallet to view activity.</p>;
+  return (
+    <div className="space-y-3">
+      {(rows.length > 0 || status === 'end') && (
+        <TransactionHistory key={network + wallet} transactions={rows} paginated />
+      )}
+      <p role="status" className="text-sm text-slate-400">
+        {status === 'loading' && 'Loading activity…'}
+        {status === 'error' && 'Could not load activity.'}
+        {status === 'end' && rows.length > 0 && 'End of activity'}
+      </p>
+      {(status === 'more' || status === 'error') && (
+        <button type="button" className="p-3 text-emerald-400" onClick={loadMore}>
+          {status === 'error' ? 'Retry' : 'Load more activity'}
+        </button>
+      )}
+    </div>
+  );
+}
+
 interface TransactionHistoryProps {
   transactions: TransactionRecord[];
+  paginated?: boolean;
 }
 
 const ROWS_PER_PAGE = 20;
@@ -113,7 +139,7 @@ function exportToCSV(transactions: TransactionRecord[]): void {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-export const TransactionHistory: React.FC<TransactionHistoryProps> = ({ transactions }) => {
+export const TransactionHistory: React.FC<TransactionHistoryProps> = ({ transactions, paginated }) => {
   const [display, setDisplay] = useState({ locale: 'en', timeZone: 'UTC' });
   useEffect(() => {
     const { locale, timeZone } = Intl.DateTimeFormat().resolvedOptions();
@@ -166,7 +192,7 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({ transact
   }, [transactions, earningsPeriod]);
 
   const orderedRows = days.flatMap((day) => day.transactions);
-  const visibleCount = Math.min(visibleLimit, orderedRows.length);
+  const visibleCount = paginated ? orderedRows.length : Math.min(visibleLimit, orderedRows.length);
   const visibleIds = new Set(orderedRows.slice(0, visibleCount).map((tx) => tx.id));
 
   useLayoutEffect(() => {
@@ -194,7 +220,7 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({ transact
       <div className="flex items-center justify-between mb-4">
         <div>
           <h3 className="text-lg font-bold text-white tracking-tight">Transaction History</h3>
-          <p className="text-xs text-slate-400">On-chain Soroban vault events</p>
+          <p className="text-xs text-slate-400">{paginated ? 'Sample USDC activity · Filters and export cover loaded rows' : 'On-chain Soroban vault events'}</p>
         </div>
         <button
           type="button"

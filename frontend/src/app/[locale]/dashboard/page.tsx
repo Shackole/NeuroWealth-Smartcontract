@@ -5,7 +5,7 @@ import { Header } from '@/components/Header';
 import { BalanceCard } from '@/components/BalanceCard';
 import { EarningsCard } from '@/components/EarningsCard';
 import { LazyPortfolioChart } from '@/components/LazyPortfolioChart';
-import { TransactionHistory } from '@/components/TransactionHistory';
+import { PortfolioHistory } from '@/components/TransactionHistory';
 import { ActionModal } from '@/components/ActionModal';
 import { StrategyComparison } from '@/components/StrategyComparison';
 
@@ -31,24 +31,6 @@ export default function DashboardViewPage() {
     { date: '2026-07-26 UTC', value: 95.0, yield: 1.85, apyBps: 810 },
     { date: '2026-07-27 UTC', value: 97.2, yield: 4.12, apyBps: 830 },
     { date: '2026-07-28 UTC', value: 100.25, yield: 6.95, apyBps: 840 },
-  ];
-
-  const transactions = [
-    {
-      id: 'tx-1',
-      type: 'deposit' as const,
-      amount: 50.0,
-      timestamp: new Date().toISOString(),
-      status: 'confirmed' as const,
-      txHash: '0x1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b',
-    },
-    {
-      id: 'tx-2',
-      type: 'yield' as const,
-      amount: 0.25,
-      timestamp: new Date().toISOString(),
-      status: 'confirmed' as const,
-    },
   ];
 
   return (
@@ -100,7 +82,7 @@ export default function DashboardViewPage() {
 
         <section aria-labelledby="history-heading" className="space-y-4">
           <h2 id="history-heading" className="text-xl font-bold text-white">Recent Transactions</h2>
-          <TransactionHistory transactions={transactions} />
+          <PortfolioHistory wallet={publicKey} />
         </section>
       </main>
 
