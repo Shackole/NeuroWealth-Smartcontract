@@ -56,6 +56,8 @@ async function fetchLiveApyData(): Promise<ApyData> {
     }
   }
 
+  if (agentMetricsUrl) throw new Error("APY metrics unavailable");
+
   // Fallback / demo values that match the README strategy ranges
   return {
     blend: 5.2,

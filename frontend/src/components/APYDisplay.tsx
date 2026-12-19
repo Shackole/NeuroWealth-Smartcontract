@@ -8,6 +8,8 @@ import { useApyData } from '@/lib/useApyData';
 // Types
 // ---------------------------------------------------------------------------
 
+import { useWalletStore } from '@/lib/walletStore';
+
 interface APYDisplayProps {
   /** Override the active APY value (e.g. passed from a parent that already has vault state). */
   apyOverride?: number;
@@ -88,7 +90,7 @@ function APYValue({ value, size = 'lg', colorClass = 'text-white' }: APYValuePro
 /**
  * Real-time APY display card.
  *
- * - Fetches `/api/apy` via SWR with a 5-minute auto-refresh.
+ * - Fetches `/api/apy` with a 5-minute auto-refresh.
  * - Shows Blend APY, DEX APY, and the currently active vault APY.
  * - Animates the number on every change with an emerald glow.
  * - Shows a "Last updated" timestamp.
@@ -101,8 +103,9 @@ export const APYDisplay: React.FC<APYDisplayProps> = ({
   strategy,
   className = '',
 }) => {
+  const network = useWalletStore(state => state.network);
   const { blend, dex, current, updatedAt, isLoading, isValidating, error, refresh } =
-    useApyData();
+    useApyData(network, strategy);
 
   // Use parent-supplied APY (from vault state) when present, else live /api/apy value
   const displayCurrent = apyOverride !== undefined ? apyOverride : current;
@@ -129,9 +132,9 @@ export const APYDisplay: React.FC<APYDisplayProps> = ({
           {error && (
             <span
               className="flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/30"
-              title="Using cached APY values — backend temporarily unreachable"
+              title="APY temporarily unavailable"
             >
-              <WifiOff size={10} /> Cached
+              <WifiOff size={10} /> {updatedAt ? 'Cached' : 'Demo rates'}
             </span>
           )}
 
@@ -148,10 +151,12 @@ export const APYDisplay: React.FC<APYDisplayProps> = ({
           <button
             onClick={refresh}
             className="text-slate-500 hover:text-emerald-400 transition-colors"
-            aria-label="Refresh APY data now"
+            type="button"
+            disabled={isValidating}
+            aria-label={error ? 'Retry APY' : 'Refresh APY data now'}
             title="Refresh APY"
           >
-            <RefreshCw size={14} />
+            {error ? 'Retry' : <RefreshCw size={14} />}
           </button>
         </div>
       </div>
@@ -220,7 +225,7 @@ export const APYDisplay: React.FC<APYDisplayProps> = ({
         >
           {formatUpdatedAt(updatedAt)}
         </time>
-        <span className="ml-auto text-slate-600">Auto-refreshes every 5 min</span>
+        <span className="ml-auto text-slate-600">{error ? 'Auto-refresh paused' : 'Auto-refreshes every 5 min'}</span>
       </div>
     </div>
   );
