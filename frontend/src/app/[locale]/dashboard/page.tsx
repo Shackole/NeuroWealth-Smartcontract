@@ -8,6 +8,7 @@ import { LazyPortfolioChart } from '@/components/LazyPortfolioChart';
 import { TransactionHistory } from '@/components/TransactionHistory';
 import { ActionModal } from '@/components/ActionModal';
 import { StrategyComparison } from '@/components/StrategyComparison';
+import { APYDisplay } from '@/components/APYDisplay';
 
 export default function DashboardViewPage() {
   const [publicKey, setPublicKey] = useState<string | null>('GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5');
@@ -96,6 +97,7 @@ export default function DashboardViewPage() {
           />
         </section>
 
+        <APYDisplay strategy={publicKey ? vaultState.strategy : undefined} />
         <StrategyComparison currentStrategy={publicKey ? vaultState.strategy : undefined} />
 
         <section aria-labelledby="history-heading" className="space-y-4">
