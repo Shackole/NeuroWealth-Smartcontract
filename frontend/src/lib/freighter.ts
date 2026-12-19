@@ -22,7 +22,7 @@ export async function isFreighterInstalled(): Promise<boolean> {
       }
       return true;
     }
-    return await checkFreighterConnected();
+    return (await checkFreighterConnected()).isConnected;
   } catch (err) {
     return false;
   }
@@ -74,16 +74,16 @@ export async function connectFreighterWallet(
       const f = (window as any).freighter;
       if (typeof f.getPublicKey === 'function') {
         const key = await f.getPublicKey();
-        if (key) return key;
+        if (key) return typeof key === 'string' ? key : key.address || null;
       }
       if (typeof f.requestAccess === 'function') {
         const key = await f.requestAccess();
-        if (key) return key;
+        if (key) return typeof key === 'string' ? key : key.address || null;
       }
     }
 
     const key = await requestFreighterAccess();
-    return key || null;
+    return key.error ? null : key.address || null;
   } catch (err: any) {
     console.error('Failed to connect Freighter wallet:', err);
     return null;
@@ -93,22 +93,25 @@ export async function connectFreighterWallet(
 /**
  * Signs a XDR transaction string using Freighter extension.
  */
-export async function signWithFreighter(xdr: string, networkPassphrase?: string): Promise<string | null> {
+export async function signWithFreighter(xdr: string, networkPassphrase?: string, address?: string): Promise<string | null> {
   try {
     if (typeof window !== 'undefined' && (window as any).freighter) {
       const f = (window as any).freighter;
       if (typeof f.signTransaction === 'function') {
         const signed = await f.signTransaction(xdr, {
-          networkPassphrase: networkPassphrase || 'Test SDF Network ; September 2015'
+          address, networkPassphrase: networkPassphrase || 'Test SDF Network ; September 2015'
         });
-        if (signed) return signed;
+        if (typeof signed === 'string') return signed;
+        if (signed?.error || (address && signed?.signerAddress !== address)) return null;
+        return signed?.signedTxXdr || null;
       }
     }
 
     const signedXdr = await signFreighterTx(xdr, {
-      networkPassphrase: networkPassphrase || 'Test SDF Network ; September 2015'
+      address, networkPassphrase: networkPassphrase || 'Test SDF Network ; September 2015'
     });
-    return signedXdr;
+    if (signedXdr.error || (address && signedXdr.signerAddress !== address)) return null;
+    return signedXdr.signedTxXdr || null;
   } catch (err) {
     console.error('User rejected or failed transaction signing:', err);
     return null;

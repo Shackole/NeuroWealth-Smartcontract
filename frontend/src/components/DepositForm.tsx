@@ -44,9 +44,9 @@ import {
   executeDeposit,
   humanizeError,
   explorerUrl,
-  fromRawUnits,
 } from '@/lib/vaultHelpers';
 import { TransactionIdentity } from './TransactionIdentity';
+import { pending, useVaultProgress } from '@/lib/vaultProgress';
 import { useWalletStore } from '@/lib/walletStore';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -356,7 +356,7 @@ const SigningProgress: React.FC<SigningProgressProps> = ({ step }) => (
       />
     </div>
     <p className="text-xs text-slate-500 mt-3">
-      Do not close this window. Stellar confirms in ~3–5 seconds.
+      Follow transaction status across dashboard pages.
     </p>
   </div>
 );
@@ -397,7 +397,10 @@ export const DepositForm: React.FC<DepositFormProps> = ({
   const [showPreview, setShowPreview] = useState<boolean>(false);
   const [estimatedShares, setEstimatedShares] = useState<number | null>(null);
   const [previewLoading, setPreviewLoading] = useState<boolean>(false);
-  const [signingStep, setSigningStep] = useState<number>(0);
+  const activity = useVaultProgress(state => state.entries.find(item => item.wallet === userPublicKey));
+  const strategyStep = activity?.operation === 'Set strategy';
+  const signingStep = !activity ? 0 : activity.stage === 'simulation' ? (strategyStep ? 1 : 4)
+    : activity.stage === 'signing' ? (strategyStep ? 2 : 5) : strategyStep ? 3 : 7;
   const [depositResult, setDepositResult] = useState<{ depositHash: string; strategyHash?: string } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>('');
 
@@ -471,6 +474,7 @@ export const DepositForm: React.FC<DepositFormProps> = ({
 
   // ── Execute deposit ───────────────────────────────────────────────────────
   const handleConfirmDeposit = async () => {
+    if (userPublicKey && pending(userPublicKey)) return;
     if (!userPublicKey || (currentWalletKey && currentWalletKey !== userPublicKey)) {
       setShowPreview(false);
       setErrorMessage('The connected account changed. Review the deposit again with the current wallet.');
@@ -479,25 +483,12 @@ export const DepositForm: React.FC<DepositFormProps> = ({
     }
     setShowPreview(false);
     setView('signing');
-    setSigningStep(0);
 
     const amount = parseFloat(watchedAmount);
     const strategy = watchedStrategy;
 
     try {
-      // Simulate progress steps during signing
-      const progressInterval = setInterval(() => {
-        setSigningStep((s) => Math.min(s + 1, SIGNING_STEPS.length - 2));
-      }, 2500);
-
       const result = await executeDeposit(userPublicKey, amount, strategy);
-
-      clearInterval(progressInterval);
-      setSigningStep(SIGNING_STEPS.length - 1);
-
-      // Brief pause so the last step message is visible
-      await new Promise((r) => setTimeout(r, 400));
-
       setDepositResult(result);
       setView('success');
       onDepositSuccess?.();
@@ -515,14 +506,12 @@ export const DepositForm: React.FC<DepositFormProps> = ({
     setEstimatedShares(null);
     setDepositResult(null);
     setErrorMessage('');
-    setSigningStep(0);
     onClose();
   };
 
   const handleRetry = () => {
     setView('form');
     setErrorMessage('');
-    setSigningStep(0);
   };
 
   if (!isOpen) return null;

@@ -2,9 +2,10 @@
 
 import { AssetAmountInput } from '@/components/AssetAmountInput';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, ArrowDownLeft, ArrowUpRight, Loader2, RefreshCw } from 'lucide-react';
-import { signWithFreighter } from '@/lib/freighter';
+import { executeVaultAction } from '@/lib/vaultHelpers';
+import { pending, useVaultProgress, vaultNetwork } from '@/lib/vaultProgress';
 import { fetchVaultCapState } from '@/lib/stellar';
 import { VaultCapIndicator, VaultCapData } from '@/components/VaultCapIndicator';
 import { TransactionIdentity } from '@/components/TransactionIdentity';
@@ -35,19 +36,18 @@ export const ActionModal: React.FC<ActionModalProps> = ({
 }) => {
   const currentWalletKey = useWalletStore((state) => state.publicKey);
   const [amount, setAmount] = useState<string>('');
-  const [loading, setLoading] = useState<boolean>(false);
-  const [progressStatus, setProgressStatus] = useState<TransactionProgressStatus | null>(null);
-  const [txHash, setTxHash] = useState<string>('');
-  const [ledgerSeq, setLedgerSeq] = useState<number | undefined>(undefined);
+  const [review, setReview] = useState(false);
+  const loading = useVaultProgress(state => state.entries.some(entry =>
+    entry.wallet === userPublicKey && entry.stage !== 'confirmed' && entry.stage !== 'failed'));
   const [errorMessage, setErrorMessage] = useState<string | undefined>(undefined);
   const [capData, setCapData] = useState<VaultCapData | null>(null);
   const [capLoading, setCapLoading] = useState<boolean>(false);
 
   useEffect(() => {
     setAmount('');
-    setTxSuccess(false);
-    setTxHash('');
-  }, [userPublicKey]);
+    setReview(false);
+    setErrorMessage(undefined);
+  }, [userPublicKey, type, isOpen]);
 
   // Refresh cap data each time the deposit modal is opened
   useEffect(() => {
@@ -74,81 +74,25 @@ export const ActionModal: React.FC<ActionModalProps> = ({
     ? Math.max(capData.userDepositCap - capData.userDeposits, 0)
     : undefined;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!userPublicKey || (currentWalletKey && currentWalletKey !== userPublicKey) || numAmount <= 0 || depositBlocked) return;
-
-    setLoading(true);
-    setErrorMessage(undefined);
-    setProgressStatus('signature_request');
-
-    try {
-      const mockXdr = 'AAAAAgAAAAD...SorobanVaultTx...';
-      const signed = await signWithFreighter(mockXdr);
-      if (!signed) {
-        throw new Error('Transaction signature rejected by user in Freighter wallet.');
-      }
-
-      // Step 3: Submission to Soroban RPC
-      setProgressStatus('submission');
-      await new Promise((res) => setTimeout(res, 800));
-
-      const hash = `0x${Array.from({ length: 64 }, () =>
-        Math.floor(Math.random() * 16).toString(16),
-      ).join('')}`;
-      setTxHash(hash);
-
-      // Step 4: Confirmation on ledger
-      setProgressStatus('confirmation');
-      await new Promise((res) => setTimeout(res, 1800));
-
-      // Criterion 2: Success strictly requires verified ledger confirmation
-      const confirmedLedgerNumber = 52194812 + Math.floor(Math.random() * 100);
-      setLedgerSeq(confirmedLedgerNumber);
-      setProgressStatus('confirmed');
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Transaction execution failed.';
-      setErrorMessage(msg);
-      setProgressStatus('failure');
-    } finally {
-      setLoading(false);
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!userPublicKey || pending(userPublicKey) || !Number.isFinite(numAmount) ||
+        numAmount <= 0 || depositBlocked) return;
+    if (currentWalletKey && currentWalletKey !== userPublicKey) {
+      setErrorMessage('Reconnect the wallet shown in the review.');
+      return;
     }
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!userPublicKey || numAmount <= 0 || depositBlocked) return;
-    // Enter Review step first
-    setProgressStatus('review');
-  };
-
-  const handleResetAndClose = () => {
-    setAmount('');
-    setProgressStatus(null);
-    setTxHash('');
-    setLedgerSeq(undefined);
     setErrorMessage(undefined);
-    onClose();
-  };
-
-  const handleAction = (actionKey: string) => {
-    switch (actionKey) {
-      case 'confirm_review':
-        executeTransaction();
-        break;
-      case 'retry':
-        executeTransaction();
-        break;
-      case 'complete':
-        handleResetAndClose();
-        break;
-      case 'cancel_review':
-      case 'cancel_signature':
-      case 'dismiss_error':
-        setProgressStatus(null);
-        break;
-      default:
-        break;
+    if (!review) {
+      setReview(true);
+      return;
+    }
+    try {
+      await executeVaultAction(userPublicKey, type, numAmount);
+      onClose();
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Vault transaction failed.');
+      setReview(false);
     }
   };
 
@@ -159,26 +103,12 @@ export const ActionModal: React.FC<ActionModalProps> = ({
       .finally(() => setCapLoading(false));
   };
 
-  const currentContext: Partial<TransactionContext> = {
-    operation: type,
-    assetSymbol: 'USDC',
-    amount: numAmount,
-    sharesEstimate: parseFloat(estimatedShares),
-    sharesSymbol: 'NV-SHARES',
-    networkFee: '< 0.00001 XLM',
-    networkName: 'Stellar Testnet',
-    userPublicKey: userPublicKey || '',
-    txHash: txHash || undefined,
-    ledgerSequence: ledgerSeq,
-    errorMessage: errorMessage,
-  };
-
   // ── Inner form content ────────────────────────────────────────────────────
   const inner = (
     <>
       {!embedded && (
         <button
-          onClick={handleResetAndClose}
+          onClick={onClose}
           className="absolute top-4 right-4 text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800"
           aria-label="Close modal"
         >
@@ -186,34 +116,23 @@ export const ActionModal: React.FC<ActionModalProps> = ({
         </button>
       )}
 
-      {userPublicKey && !txSuccess && (
+      {userPublicKey && (
         <div className="mb-4">
           <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Transaction review identity</p>
           <TransactionIdentity publicKey={userPublicKey} />
         </div>
       )}
 
-      {txSuccess ? (
-        <div className="text-center py-6">
-          <div className="h-16 w-16 bg-emerald-500/20 text-emerald-400 rounded-full flex items-center justify-center mx-auto mb-4 border border-emerald-500/30">
-            <CheckCircle2 size={36} />
-          </div>
-          <h3 className="text-xl font-bold text-white mb-2">
-            {type === 'deposit' ? 'Deposit Successful!' : 'Withdrawal Successful!'}
-          </h3>
-          <p className="text-sm text-slate-400 mb-4 font-mono">
-            Transaction Hash: {txHash.substring(0, 12)}...{txHash.substring(txHash.length - 8)}
-          </p>
-          <p className="text-xs text-emerald-400 bg-emerald-500/10 py-2 px-3 rounded-lg border border-emerald-500/20 mb-6">
-            Confirmed in ~3.8 seconds on Stellar Devnet
-          </p>
-          <button
-            onClick={handleResetAndClose}
-            className="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-3 rounded-xl transition-all"
-          >
-            Done
+      {errorMessage && <p role="alert" className="text-red-300">{errorMessage}</p>}
+      {review ? (
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <p>Review {type} · {numAmount} USDC · Stellar {vaultNetwork}</p>
+          <p>Check the network fee in XLM and approve in Freighter.</p>
+          <button type="button" disabled={loading} onClick={() => setReview(false)}>Edit</button>
+          <button type="submit" disabled={loading || depositBlocked} className="ml-4 text-emerald-300">
+            {loading ? 'Transaction in progress' : 'Confirm with Freighter'}
           </button>
-        </div>
+        </form>
       ) : (
         <form onSubmit={handleSubmit}>
           <div className="flex items-center gap-3 mb-6">
@@ -330,7 +249,7 @@ export const ActionModal: React.FC<ActionModalProps> = ({
             </div>
             <div className="flex justify-between">
               <span className="text-slate-400">Network Fee:</span>
-              <span className="text-slate-400">&lt; 0.00001 XLM</span>
+              <span className="text-slate-400">Review in Freighter (XLM)</span>
             </div>
           </div>
 
@@ -342,7 +261,7 @@ export const ActionModal: React.FC<ActionModalProps> = ({
             {loading ? (
               <>
                 <Loader2 className="animate-spin" size={18} />
-                <span>Signing with Freighter...</span>
+                <span>Transaction in progress…</span>
               </>
             ) : depositBlocked ? (
               <span>Deposits Unavailable</span>
