@@ -121,29 +121,43 @@ export async function fetchUsdcWalletBalance(publicKey: string): Promise<number>
 /** Fetch the user's vault balance (deposited USDC). */
 export async function getVaultBalance(publicKey: string): Promise<number> {
   try {
-    const server = getServer();
-    const account = await server.getAccount(publicKey);
-    const contract = getContract();
-
-    const tx = new TransactionBuilder(account, {
-      fee: '100',
-      networkPassphrase: NETWORK_PASSPHRASE,
-    })
-      .addOperation(
-        contract.call('get_balance', new Address(publicKey).toScVal()),
-      )
-      .setTimeout(30)
-      .build();
-
-    const sim = await server.simulateTransaction(tx);
-    if (SorobanRpc.Api.isSimulationError(sim)) return 0;
-    const result = (sim as SorobanRpc.Api.SimulateTransactionSuccessResponse).result;
-    if (!result) return 0;
-    const raw = scValToNative(result.retval) as bigint;
-    return fromRawUnits(raw);
+    return await readVaultBalance(publicKey);
   } catch {
     return 0;
   }
+}
+
+/** Strict read for freshness tracking. Only a successful simulation may report zero USDC. */
+export async function readVaultBalance(
+  publicKey: string,
+  network?: 'testnet' | 'mainnet' | 'unknown',
+  contractId = VAULT_CONTRACT_ID,
+): Promise<number> {
+  if (network && (network === 'unknown' ||
+      NETWORK_PASSPHRASE !== (network === 'mainnet' ? Networks.PUBLIC : Networks.TESTNET))) {
+    throw new Error('Vault network mismatch');
+  }
+  const server = getServer();
+  const account = await server.getAccount(publicKey);
+  const contract = new Contract(contractId);
+
+  const tx = new TransactionBuilder(account, {
+    fee: '100',
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(
+      contract.call('get_balance', new Address(publicKey).toScVal()),
+    )
+    .setTimeout(30)
+    .build();
+
+  const sim = await server.simulateTransaction(tx);
+  if (SorobanRpc.Api.isSimulationError(sim)) throw new Error(sim.error);
+  const result = (sim as SorobanRpc.Api.SimulateTransactionSuccessResponse).result;
+  if (!result) throw new Error('Missing balance');
+  const raw = scValToNative(result.retval) as bigint;
+  if (typeof raw !== 'bigint' || raw < 0n) throw new Error('Invalid balance');
+  return fromRawUnits(raw);
 }
 
 // ─── Preview shares ───────────────────────────────────────────────────────────

@@ -8,6 +8,7 @@ import { DollarSign, ArrowUpRight, ArrowDownLeft, ShieldCheck } from 'lucide-rea
 import { SUMMARY_CARD_SIZE } from './dashboardCardLayout';
 
 interface BalanceCardProps {
+  unavailable?: boolean;
   balance: number;
   usdEquivalent: number;
   exchangeRate: number;
@@ -17,6 +18,7 @@ interface BalanceCardProps {
 }
 
 export const BalanceCard: React.FC<BalanceCardProps> = ({
+  unavailable,
   balance,
   usdEquivalent,
   exchangeRate,
@@ -42,7 +44,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
       <div className="mb-6">
         <div className="flex flex-wrap items-baseline gap-2">
           <span className="break-all text-4xl font-extrabold tracking-tight text-white font-mono">
-            {isConnected ? balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'}
+            {unavailable ? '—' : isConnected ? balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'}
           </span>
           {isConnected ? (
             <Link
@@ -57,7 +59,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
           )}
         </div>
         <p className="text-sm text-slate-400 mt-1 font-mono">
-          ≈ ${isConnected ? usdEquivalent.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'} USD
+          ≈ ${unavailable ? '—' : isConnected ? usdEquivalent.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'} USD
           <span className="ml-3 text-xs text-slate-500">Rate: {exchangeRate.toFixed(4)} USDC/Share</span>
         </p>
       </div>
@@ -65,7 +67,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
       <div className="grid grid-cols-2 gap-3 pt-2">
         <button
           onClick={onOpenDeposit}
-          disabled={!isConnected}
+          disabled={!isConnected || unavailable}
           className="flex items-center justify-center gap-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold py-3 px-2 sm:px-4 min-h-[44px] rounded-xl transition-all shadow-glow-emerald disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-dark focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
         >
           <ArrowDownLeft size={18} aria-hidden="true" />
@@ -74,7 +76,7 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
 
         <button
           onClick={onOpenWithdraw}
-          disabled={!isConnected}
+          disabled={!isConnected || unavailable}
           className="flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold py-3 px-2 sm:px-4 min-h-[44px] rounded-xl border border-slate-700 transition-all disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-dark focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
         >
           <ArrowUpRight size={18} aria-hidden="true" />

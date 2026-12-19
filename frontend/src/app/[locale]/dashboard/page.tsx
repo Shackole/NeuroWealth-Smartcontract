@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Header } from '@/components/Header';
 import { BalanceCard } from '@/components/BalanceCard';
+import { useRealtimePortfolio } from '@/lib/useRealtimePortfolio';
 import { EarningsCard } from '@/components/EarningsCard';
 import { LazyPortfolioChart } from '@/components/LazyPortfolioChart';
 import { TransactionHistory } from '@/components/TransactionHistory';
@@ -14,8 +15,9 @@ export default function DashboardViewPage() {
   const [modalType, setModalType] = useState<'deposit' | 'withdraw'>('deposit');
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
 
+  const portfolio = useRealtimePortfolio({ accountAddress: publicKey ?? undefined, network: 'testnet' });
   const vaultState = {
-    balance: 100.25,
+    balance: portfolio.balance.total,
     strategy: 'Balanced' as const,
     exchangeRate: 1.042,
     apy: 8.4,
@@ -67,8 +69,24 @@ export default function DashboardViewPage() {
 
         <section aria-labelledby="portfolio-summary-heading" className="space-y-4">
           <h2 id="portfolio-summary-heading" className="sr-only">Portfolio Summary</h2>
+          {publicKey && (
+            <p role="status" className={portfolio.isStale ? 'text-amber-400' : 'text-emerald-400'}>
+              Stellar Testnet · {portfolio.lastUpdate === null ? 'Waiting for a ledger balance' : (
+                <>
+                  {portfolio.isStale ? 'Cached balance · Reconnecting' : 'Ledger balance'} · Updated{' '}
+                  <time dateTime={new Date(portfolio.lastUpdate).toISOString()}>
+                    {new Date(portfolio.lastUpdate).toLocaleString()}
+                  </time>
+                </>
+              )}
+              {portfolio.isStale && (
+                <button type="button" className="ml-3 underline" onClick={portfolio.reconnect}>Retry</button>
+              )}
+            </p>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <BalanceCard
+              unavailable={!!publicKey && portfolio.lastUpdate === null}
               balance={vaultState.balance}
               usdEquivalent={vaultState.balance}
               exchangeRate={vaultState.exchangeRate}
