@@ -4,6 +4,30 @@ import React, { useState, useRef, useId } from 'react';
 import { Copy, Check, AlertCircle, ChevronDown, ChevronUp, Eye } from 'lucide-react';
 import { shortenAddress } from '@/lib/stellar';
 
+/**
+ * Renders an address string in an isolated, explicit-LTR context so that
+ * bidirectional text algorithms in RTL-locale pages cannot reorder its
+ * characters or shift surrounding punctuation.
+ *
+ * Uses:
+ *   - dir="ltr" + unicode-bidi: isolate-override on a <bdi> element
+ *   - U+202A / U+202C embedding markers as a belt-and-suspenders guard
+ *
+ * `data-address` carries the raw identifier without control characters for
+ * test assertions and copy handlers.
+ */
+function IsolatedAddress({ address }: { address: string }) {
+  return (
+    <bdi
+      dir="ltr"
+      style={{ unicodeBidi: 'isolate-override' }}
+      data-address={address}
+    >
+      {'\u202A'}{address}{'\u202C'}
+    </bdi>
+  );
+}
+
 export interface AddressCopyButtonProps {
   address: string;
   label?: string;
@@ -65,6 +89,7 @@ export const AddressCopyButton: React.FC<AddressCopyButtonProps> = ({
 
     if (success) {
       setCopyStatus('success');
+      // shortenAddress is display-only; the raw identifier is already in the clipboard.
       const announcement = `Copied ${label} (${shortenAddress(address)}) to clipboard via ${triggeredBy}.`;
       setLiveAnnouncement(announcement);
 
@@ -132,7 +157,8 @@ export const AddressCopyButton: React.FC<AddressCopyButtonProps> = ({
           ) : (
             <>
               <Copy size={13} className="text-slate-400 group-hover:text-emerald-400 transition-colors" aria-hidden="true" />
-              <span>{shortenAddress(address)}</span>
+              {/* IsolatedAddress keeps character order intact in RTL-locale pages */}
+              <IsolatedAddress address={shortenAddress(address)} />
             </>
           )}
         </button>
