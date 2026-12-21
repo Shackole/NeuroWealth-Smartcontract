@@ -27,7 +27,7 @@ import { normalizeProviderTimestamp } from './providerTimestamp';
 import { YieldComparisonEngine, ProtocolYieldData, type StrategyDecisionInputs } from './yieldComparison';
 import { rpcCall } from './rpcClient';
 import { recordSubmissionProviderSwitch } from './submissionMetrics';
-import { createSubmissionStatusLookup } from './transactionSubmission';
+import { createSubmissionStatusLookup, measureSubmissionLifecycle } from './transactionSubmission';
 
 // A 1,000% APY is the upper sanity bound for automated allocation inputs.
 const MAX_APY_DECIMAL = 10;
@@ -814,37 +814,39 @@ export function createProductionYieldCheckJob(pool: Pool): YieldCheckJob {
       prepared.sign(keypair);
       pendingRebalanceHash = prepared.hash().toString('hex');
 
-      const response = await measureRpcRoundTrip(
-        'submission',
-        () => server.sendTransaction(prepared),
-        (result) => result.status === 'PENDING' || result.status === 'DUPLICATE',
+      let txHash = pendingRebalanceHash;
+      const lifecycle = await measureSubmissionLifecycle(
+        () => measureRpcRoundTrip(
+          'submission',
+          () => server.sendTransaction(prepared),
+          (result) => result.status === 'PENDING' || result.status === 'DUPLICATE',
+        ),
+        async (response) => {
+          if (response.status === 'ERROR') {
+            pendingRebalanceHash = null;
+            throw new Error(`Rebalance transaction rejected: ${JSON.stringify(response.errorResult)}`);
+          }
+
+          txHash = response.hash;
+          pendingRebalanceHash = txHash || pendingRebalanceHash;
+          for (let i = 0; i < 30; i++) {
+            await new Promise((r) => setTimeout(r, 1000));
+            try {
+              const tx = await lookupSubmissionStatus(txHash);
+              if (tx.status === 'SUCCESS') { pendingRebalanceHash = null; return 'settled'; }
+              if (tx.status === 'FAILED') {
+                pendingRebalanceHash = null;
+                throw new Error(`Rebalance transaction failed on-chain: ${txHash}`);
+              }
+            } catch (e) {
+              if (i === 29) throw e;
+            }
+          }
+          throw new Error(`Transaction confirmation timed out; outcome uncertain: ${txHash}`);
+        },
       );
 
-      if (response.status === 'ERROR') {
-        pendingRebalanceHash = null;
-        throw new Error(`Rebalance transaction rejected: ${JSON.stringify(response.errorResult)}`);
-      }
-
-      // Poll for confirmation (up to 30s)
-      let txHash = response.hash;
-      pendingRebalanceHash = txHash || pendingRebalanceHash;
-      let confirmed = false;
-      for (let i = 0; i < 30; i++) {
-        await new Promise((r) => setTimeout(r, 1000));
-        try {
-          const tx = await lookupSubmissionStatus(txHash);
-          if (tx.status === 'SUCCESS') { confirmed = true; pendingRebalanceHash = null; break; }
-          if (tx.status === 'FAILED') {
-            pendingRebalanceHash = null;
-            throw new Error(`Rebalance transaction failed on-chain: ${txHash}`);
-          }
-        } catch (e) {
-          if (i === 29) throw e;
-        }
-      }
-
-      if (!confirmed) throw new Error(`Transaction confirmation timed out; outcome uncertain: ${txHash}`);
-
+      if (lifecycle.settlement !== 'settled') throw new Error(`Transaction confirmation timed out; outcome uncertain: ${txHash}`);
       return { txHash };
     },
     reconcileRebalance: async () => {
