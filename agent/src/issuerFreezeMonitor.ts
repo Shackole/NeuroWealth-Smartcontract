@@ -392,7 +392,7 @@ export class IssuerFreezeMonitor {
     );
     const runCheck = () => {
       const task = backgroundWork
-        ? backgroundWork.run(() => this.check())
+        ? backgroundWork.run('issuer_freeze_check', () => this.check())
         : this.check();
       if (task) void task;
     };
