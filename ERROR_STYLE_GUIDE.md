@@ -20,7 +20,7 @@ Error messages should be:
 ## Contract Error Format
 
 Contract failures should use the central `VaultError` enum in
-`contracts/vault/src/lib.rs` and fail with Soroban contract errors, for example:
+[`VaultError`](neurowealth-vault/contracts/vault/src/lib.rs#L185) and fail with Soroban contract errors, for example:
 
 ```rust
 panic_with_error!(&env, VaultError::AmountMustBePositive);
@@ -47,56 +47,90 @@ Where:
 
 ## Contract Error Codes
 
-| Code | Variant | Legacy message |
-| --- | --- | --- |
-| 1 | `NegativeMin` | `vault: min limit cannot be negative` |
-| 2 | `NegativeMax` | `vault: max limit cannot be negative` |
-| 3 | `MaxLessThanMin` | `vault: max limit must be >= min limit` |
-| 4 | `AlreadyInitialized` | `vault: already initialized` |
-| 5 | `UnauthorizedDeployer` | `vault: unauthorized deployer` |
-| 6 | `SharesToMintMustBePositive` | `vault: shares to mint must be positive` |
-| 7 | `InsufficientLiquidity` | `vault: insufficient liquidity` |
-| 8 | `InsufficientShares` | `vault: insufficient shares` |
-| 9 | `NoAssetsToWithdraw` | `vault: no assets to withdraw` |
-| 10 | `SharesToBurnMustBePositive` | `vault: shares to burn must be positive` |
-| 11 | `InsufficientSharesForRequestedAmount` | `vault: insufficient shares for requested amount` |
-| 12 | `NoSharesToWithdraw` | `vault: no shares to withdraw` |
-| 13 | `NoLiquidityAvailable` | `vault: no liquidity available` |
-| 14 | `NoAssetsToReturn` | `vault: no assets to return` |
-| 15 | `NoSharesToBurn` | `vault: no shares to burn` |
-| 16 | `MinOutMustBeNonNegative` | `vault: min_out must be non-negative` |
-| 17 | `UnsupportedProtocol` | `vault: unsupported protocol` |
-| 18 | `BlendPoolNotConfigured` | `vault: blend pool not configured` |
-| 19 | `OnlyOwnerCanPause` | `vault: only owner can pause` |
-| 20 | `OnlyOwnerCanUnpause` | `vault: only owner can unpause` |
-| 21 | `NotPaused` | `vault: not paused` |
-| 22 | `OnlyOwnerCanEmergencyPause` | `vault: only owner can emergency pause` |
-| 23 | `TvlCapCannotBeNegative` | `vault: tvl cap cannot be negative` |
-| 24 | `UserDepositCapCannotBeNegative` | `vault: user deposit cap cannot be negative` |
-| 25 | `TvlCapBelowUserDepositCap` | `vault: tvl cap must be >= user deposit cap` |
-| 26 | `MinimumDepositTooLow` | `vault: minimum deposit too low` |
-| 27 | `MaximumDepositBelowMinimum` | `vault: maximum deposit below minimum` |
-| 28 | `OnlyOwnerCanSetBlendPool` | `vault: only owner can set blend pool` |
-| 29 | `CallerIsNotPendingOwner` | `vault: caller is not the pending owner` |
-| 30 | `OnlyAgentCanUpdateTotalAssets` | `vault: only agent can update total assets` |
-| 31 | `TotalAssetsDecreaseNotAllowed` | `vault: total assets decrease not allowed` |
-| 32 | `DecreaseExceedsMaximumAllowedBps` | `vault: decrease exceeds maximum allowed bps` |
-| 33 | `InsufficientBalanceForReportedAssets` | `vault: insufficient balance for reported assets` |
-| 34 | `CallerIsNotOwner` | `vault: caller is not the owner` |
-| 35 | `Paused` | `vault: paused` |
-| 36 | `NotInitialized` | `vault: not initialized.` |
-| 37 | `AmountMustBePositive` | `vault: amount must be positive` |
-| 38 | `BelowMinimumDeposit` | `vault: below minimum deposit` |
-| 39 | `MaximumDepositExceeded` | `vault: maximum deposit exceeded` |
-| 40 | `ExceedsUserDepositCap` | `vault: exceeds user deposit cap` |
-| 41 | `ExceedsTvlCap` | `vault: exceeds TVL cap` |
-| 42 | `MinOutNotMet` | `vault: <leg> received <actual> below min_out <min_out>` |
-| 62 | `DeployerCannotBeZeroAddress` | `vault: deployer cannot be zero address` |
-| 63 | `OwnerCannotBeZeroAddress` | `vault: owner cannot be zero address` |
-| 64 | `AgentCannotBeZeroAddress` | `vault: agent cannot be zero address` |
-| 65 | `UsdcTokenCannotBeZeroAddress` | `vault: usdc token cannot be zero address` |
-| 66 | `MaximumDepositExceedsCeiling` | `vault: maximum deposit exceeds ceiling` |
-| 83 | `OwnerAndAgentMustDiffer` | `vault: owner and agent must be separate authorities` |
+First confirm the vault emitted the error. Token and protocol contracts can
+use the same numbers. Match the deployed revision and entrypoint before
+choosing an action. Each number links to its Rust definition.
+
+The source assigns **77–79** twice. Use the operation and diagnostics to
+distinguish the two rows for each number. If uncertain, report the contract
+ID, method, code and transaction hash instead of retrying automatically.
+
+[Associated constants](neurowealth-vault/contracts/vault/src/lib.rs#L335-L352)
+such as `NegativeMin` and `MinimumDepositTooLow` resolve to 47.
+The current enum has no distinct codes 1–3, 26–27, 51–61 or 83.
+Preserve unknown codes for investigation.
+
+| Code | Variant | Caller action |
+| ---: | --- | --- |
+| [4](neurowealth-vault/contracts/vault/src/lib.rs#L187) | `AlreadyInitialized` | Read the existing configuration and skip initialization. |
+| [5](neurowealth-vault/contracts/vault/src/lib.rs#L189) | `UnauthorizedDeployer` | Use the designated deployer. |
+| [6](neurowealth-vault/contracts/vault/src/lib.rs#L191) | `SharesToMintMustBePositive` | Preview a larger deposit that mints at least one unit. |
+| [7](neurowealth-vault/contracts/vault/src/lib.rs#L193) | `InsufficientLiquidity` | Reduce the withdrawal or wait for liquidity. |
+| [8](neurowealth-vault/contracts/vault/src/lib.rs#L195) | `InsufficientShares` | Refresh the holder balance and request fewer shares. |
+| [9](neurowealth-vault/contracts/vault/src/lib.rs#L197) | `NoAssetsToWithdraw` | Check asset totals before redeeming. |
+| [10](neurowealth-vault/contracts/vault/src/lib.rs#L199) | `SharesToBurnMustBePositive` | Preview a positive withdrawal. |
+| [11](neurowealth-vault/contracts/vault/src/lib.rs#L201) | `InsufficientSharesForAmount` | Reduce the amount to the redeemable balance. |
+| [12](neurowealth-vault/contracts/vault/src/lib.rs#L203) | `NoSharesToWithdraw` | Check the signing account and its shares. |
+| [13](neurowealth-vault/contracts/vault/src/lib.rs#L205) | `NoLiquidityAvailable` | Wait for liquidity to return. |
+| [14](neurowealth-vault/contracts/vault/src/lib.rs#L207) | `NoAssetsToReturn` | Check the asset value of the position. |
+| [15](neurowealth-vault/contracts/vault/src/lib.rs#L209) | `NoSharesToBurn` | Refresh redeemable shares before retrying. |
+| [16](neurowealth-vault/contracts/vault/src/lib.rs#L211) | `MinOutMustBeNonNegative` | Set a nonnegative output floor. |
+| [17](neurowealth-vault/contracts/vault/src/lib.rs#L213) | `UnsupportedProtocol` | Choose a supported protocol. |
+| [18](neurowealth-vault/contracts/vault/src/lib.rs#L215) | `BlendPoolNotConfigured` | Ask the owner to configure Blend. |
+| [19](neurowealth-vault/contracts/vault/src/lib.rs#L217) | `OnlyOwnerCanPause` | Use the owner account to pause. |
+| [20](neurowealth-vault/contracts/vault/src/lib.rs#L219) | `OnlyOwnerCanUnpause` | Use the owner account to resume. |
+| [21](neurowealth-vault/contracts/vault/src/lib.rs#L221) | `NotPaused` | Refresh pause state and skip redundant unpause. |
+| [22](neurowealth-vault/contracts/vault/src/lib.rs#L223) | `OnlyOwnerCanEmergencyPause` | Request emergency pause from the owner. |
+| [23](neurowealth-vault/contracts/vault/src/lib.rs#L225) | `TvlCapCannotBeNegative` | Set a nonnegative TVL cap. |
+| [24](neurowealth-vault/contracts/vault/src/lib.rs#L227) | `UserDepositCapCannotBeNegative` | Set a nonnegative user cap. |
+| [25](neurowealth-vault/contracts/vault/src/lib.rs#L229) | `TvlCapBelowUserDepositCap` | Raise the TVL cap or lower the user cap. |
+| [28](neurowealth-vault/contracts/vault/src/lib.rs#L231) | `OnlyOwnerCanConfigurePool` | Request pool configuration from the owner. |
+| [29](neurowealth-vault/contracts/vault/src/lib.rs#L233) | `CallerIsNotPendingOwner` | Accept with the pending owner account. |
+| [30](neurowealth-vault/contracts/vault/src/lib.rs#L235) | `OnlyAgentCanUpdateTotalAssets` | Submit through the configured agent. |
+| [31](neurowealth-vault/contracts/vault/src/lib.rs#L237) | `TotalAssetsDecreaseNotAllowed` | Reconcile the loss and check decrease policy. |
+| [32](neurowealth-vault/contracts/vault/src/lib.rs#L239) | `DecreaseExceedsMaximumAllowedBps` | Review the loss against the configured basis-point bound. |
+| [33](neurowealth-vault/contracts/vault/src/lib.rs#L241) | `InsufficientBalanceForAssets` | Reconcile the report with actual holdings. |
+| [34](neurowealth-vault/contracts/vault/src/lib.rs#L243) | `CallerIsNotOwner` | Request the operation from the owner. |
+| [35](neurowealth-vault/contracts/vault/src/lib.rs#L245) | `Paused` | Wait for unpause before normal operations. |
+| [36](neurowealth-vault/contracts/vault/src/lib.rs#L247) | `NotInitialized` | Verify the vault ID and initialization. |
+| [37](neurowealth-vault/contracts/vault/src/lib.rs#L249) | `AmountMustBePositive` | Supply a positive raw amount. |
+| [38](neurowealth-vault/contracts/vault/src/lib.rs#L251) | `BelowMinimumDeposit` | Increase to the current minimum. |
+| [39](neurowealth-vault/contracts/vault/src/lib.rs#L253) | `MaximumDepositExceeded` | Reduce to the transaction maximum. |
+| [40](neurowealth-vault/contracts/vault/src/lib.rs#L255) | `ExceedsUserDepositCap` | Check remaining user capacity. |
+| [41](neurowealth-vault/contracts/vault/src/lib.rs#L257) | `ExceedsTvlCap` | Wait for vault capacity or reduce the deposit. |
+| [42](neurowealth-vault/contracts/vault/src/lib.rs#L259) | `MinOutNotMet` | Refresh the quote and review slippage before resubmitting. |
+| [43](neurowealth-vault/contracts/vault/src/lib.rs#L261) | `RebalanceCooldownActive` | Wait for the cooldown to expire. |
+| [44](neurowealth-vault/contracts/vault/src/lib.rs#L263) | `ApprovalTtlTooLow` | Increase approval lifetime to the permitted minimum. |
+| [45](neurowealth-vault/contracts/vault/src/lib.rs#L265) | `ApprovalTtlTooHigh` | Reduce approval lifetime to the permitted maximum. |
+| [46](neurowealth-vault/contracts/vault/src/lib.rs#L267) | `DexPoolNotConfigured` | Ask the owner to configure the DEX pool. |
+| [47](neurowealth-vault/contracts/vault/src/lib.rs#L269) | `InvalidStrategy` | Check strategy inputs and operation-specific aliases. |
+| [48](neurowealth-vault/contracts/vault/src/lib.rs#L276) | `TimelockAlreadyPending` | Inspect the pending change before scheduling another. |
+| [49](neurowealth-vault/contracts/vault/src/lib.rs#L278) | `NoTimelockPending` | Schedule a change first. |
+| [50](neurowealth-vault/contracts/vault/src/lib.rs#L280) | `TimelockNotExpired` | Wait for the execution ledger. |
+| [62](neurowealth-vault/contracts/vault/src/lib.rs#L282) | `DeployerCannotBeZeroAddress` | Supply a valid deployer. |
+| [63](neurowealth-vault/contracts/vault/src/lib.rs#L284) | `OwnerCannotBeZeroAddress` | Supply a valid owner. |
+| [64](neurowealth-vault/contracts/vault/src/lib.rs#L286) | `AgentCannotBeZeroAddress` | Supply a valid agent. |
+| [65](neurowealth-vault/contracts/vault/src/lib.rs#L288) | `UsdcTokenCannotBeZeroAddress` | Supply the correct token contract ID. |
+| [66](neurowealth-vault/contracts/vault/src/lib.rs#L290) | `MaximumDepositExceedsCeiling` | Lower the maximum to the absolute ceiling. |
+| [67](neurowealth-vault/contracts/vault/src/lib.rs#L292) | `MigrationPaused` | Wait for migration to resume. |
+| [68](neurowealth-vault/contracts/vault/src/lib.rs#L294) | `InvalidMigrationTarget` | Confirm the target vault with the owner. |
+| [69](neurowealth-vault/contracts/vault/src/lib.rs#L296) | `NoSharesToMigrate` | Check the source share balance. |
+| [70](neurowealth-vault/contracts/vault/src/lib.rs#L298) | `SharesAlreadyLocked` | Check the existing lock before locking again. |
+| [71](neurowealth-vault/contracts/vault/src/lib.rs#L300) | `LockPeriodNotEnded` | Wait until unlock. |
+| [72](neurowealth-vault/contracts/vault/src/lib.rs#L302) | `InvalidLockDuration` | Choose a supported lock term. |
+| [73](neurowealth-vault/contracts/vault/src/lib.rs#L304) | `InsufficientUnlockedShares` | Reduce the amount to available unlocked shares. |
+| [74](neurowealth-vault/contracts/vault/src/lib.rs#L306) | `EmergencyWithdrawalNotAllowed` | Use normal withdrawal while unpaused. |
+| [75](neurowealth-vault/contracts/vault/src/lib.rs#L308) | `HoldingPeriodNotElapsed` | Wait out the holding period since the last deposit. |
+| [76](neurowealth-vault/contracts/vault/src/lib.rs#L310) | `InvalidHoldingPeriod` | Choose a nonnegative holding period. |
+| [77](neurowealth-vault/contracts/vault/src/lib.rs#L314) | `InvalidAllocation` | Keep each leg and the sum within 10,000 bps. |
+| [77](neurowealth-vault/contracts/vault/src/lib.rs#L321) | `RateLimitExceeded` | Wait for the rate window to reset. |
+| [78](neurowealth-vault/contracts/vault/src/lib.rs#L323) | `InvalidRateLimitCategory` | Select a supported rate-limit category. |
+| [78](neurowealth-vault/contracts/vault/src/lib.rs#L316) | `MultiProtocolNotEnabled` | Use single-protocol operations or request multi-protocol mode. |
+| [79](neurowealth-vault/contracts/vault/src/lib.rs#L325) | `InvalidRateLimitConfig` | Use a nonzero window for an enabled limit. |
+| [79](neurowealth-vault/contracts/vault/src/lib.rs#L318) | `MultiProtocolEnabledError` | Use the multi-protocol entrypoint. |
+| [80](neurowealth-vault/contracts/vault/src/lib.rs#L327) | `BatchSizeExceeded` | Split the batch into smaller calls. |
+| [81](neurowealth-vault/contracts/vault/src/lib.rs#L329) | `ProtocolAdapterNotConfigured` | Ask the owner to configure the adapter. |
+| [82](neurowealth-vault/contracts/vault/src/lib.rs#L331) | `ProtocolNotWhitelisted` | Select an approved protocol. |
 
 ## Error Categories
 
