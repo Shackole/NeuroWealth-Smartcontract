@@ -25,6 +25,17 @@ export default defineConfig({
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
     },
+    {
+      // Mobile Chrome project used by the bottom-sheet keyboard-awareness
+      // regression tests (e2e/bottom-sheet-keyboard.spec.ts).
+      name: 'mobile-chrome',
+      use: {
+        ...devices['Pixel 5'],
+        // Touch is already enabled by the Pixel 5 device preset; listed
+        // explicitly here for clarity.
+        hasTouch: true,
+      },
+    },
   ],
   webServer: {
     command: 'npm run dev',
