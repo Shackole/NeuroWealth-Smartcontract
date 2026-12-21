@@ -117,7 +117,7 @@ export function renderOperationalMetrics(): string {
     '# HELP neurowealth_queue_pending_jobs Waiting and delayed transaction jobs.',
     '# TYPE neurowealth_queue_pending_jobs gauge',
     `neurowealth_queue_pending_jobs{${labels},queue_name="transactions"} ${queue.pending}`,
-    '# HELP neurowealth_queue_oldest_pending_age_seconds Age of the oldest pending financial job.',
+    '# HELP neurowealth_queue_oldest_pending_age_seconds Age of the oldest waiting financial job; zero when none are waiting.',
     '# TYPE neurowealth_queue_oldest_pending_age_seconds gauge',
     `neurowealth_queue_oldest_pending_age_seconds{${labels},queue_name="transactions"} ${queue.oldestPendingAgeSeconds}`,
     '# HELP neurowealth_queue_active_workers Number of active transaction jobs (worker concurrency is five).',
