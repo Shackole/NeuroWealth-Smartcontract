@@ -26,13 +26,16 @@
 import { pool } from './db';
 import logger from './logger';
 import { SorobanRpc, xdr, scValToNative } from '@stellar/stellar-sdk';
+import {
+  assessReconciliationReads,
+  type ReconciliationAssessment,
+  type ReconciliationRead,
+} from './reconcileLedgerWindow';
+export { assessReconciliationReads } from './reconcileLedgerWindow';
 
 // ────────────────────────────────────────────────────────────────────────────
 // CONFIGURATION
 // ────────────────────────────────────────────────────────────────────────────
-
-/** Asset identifier used in every mismatch report. */
-const RECONCILE_ASSET = 'USDC';
 
 /**
  * Maximum number of addresses processed in a single run when no explicit
@@ -106,6 +109,8 @@ export interface ReconciliationResult {
   discrepanciesByAsset: ReconciliationAssetSummary[];
   /** Wall-clock duration of the run in milliseconds. */
   durationMs: number;
+  /** True when ledger drift remained beyond tolerance after the retry. */
+  inconclusive?: boolean;
 }
 
 /** Options accepted by `reconcilePositions`. */
@@ -132,6 +137,8 @@ export interface ReconcileOptions {
    * Override the vault contract ID.  Defaults to `process.env.VAULT_CONTRACT_ID`.
    */
   vaultContractId?: string;
+  /** Maximum ledger spread tolerated across a comparison (default: 1). */
+  maxLedgerDrift?: number;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -217,7 +224,7 @@ async function getOnchainShares(
   server: SorobanRpc.Server,
   contractId: string,
   stellarAddress: string,
-): Promise<bigint> {
+): Promise<{ shares: bigint; ledger: number }> {
   try {
     // Build the contract call XDR for get_shares(user: Address).
     const addressScVal = xdr.ScVal.scvAddress(
@@ -268,23 +275,24 @@ async function getOnchainShares(
         { address: stellarAddress, error: simResult.error },
         'reconcile: simulateTransaction returned error — treating as 0 shares',
       );
-      return 0n;
+      return { shares: 0n, ledger: (simResult as { latestLedger?: number }).latestLedger ?? 0 };
     }
 
     const returnVal = (simResult as SorobanRpc.Api.SimulateTransactionSuccessResponse).result
       ?.retval;
-    if (!returnVal) return 0n;
+    const ledger = (simResult as { latestLedger?: number }).latestLedger ?? 0;
+    if (!returnVal) return { shares: 0n, ledger };
 
     const native = scValToNative(returnVal);
-    if (typeof native === 'bigint') return native;
-    if (typeof native === 'number') return BigInt(Math.trunc(native));
-    return 0n;
+    if (typeof native === 'bigint') return { shares: native, ledger };
+    if (typeof native === 'number') return { shares: BigInt(Math.trunc(native)), ledger };
+    return { shares: 0n, ledger };
   } catch (err) {
     logger.warn(
       { address: stellarAddress, err: err instanceof Error ? err.message : String(err) },
       'reconcile: on-chain share query failed — skipping address',
     );
-    return 0n;
+    return { shares: 0n, ledger: 0 };
   }
 }
 
@@ -334,44 +342,42 @@ export async function reconcilePositions(
   // Step 1: load DB positions (read-only SELECT)
   const dbPositions = await loadDbPositions(startAfter, limit);
 
-  // Step 2: pin ledger sequence for the comparison snapshot
-  const ledger = await getLatestLedger(server);
-
-  logger.info(
-    { ledger, addressCount: dbPositions.size, startAfter, limit },
-    'reconcile: starting reconciliation pass',
-  );
-
-  // Step 3: compare each DB address against on-chain state
-  const mismatches: ReconciliationMismatch[] = [];
-
-  for (const [address, dbShares] of dbPositions) {
-    const onchainShares = await getOnchainShares(server, contractId, address);
-
-    if (dbShares !== onchainShares) {
-      const mismatch: ReconciliationMismatch = {
-        address,
-        asset: RECONCILE_ASSET,
-        ledger,
-        dbShares,
-        onchainShares,
-        delta: dbShares - onchainShares,
-      };
-      mismatches.push(mismatch);
-
-      // Log each mismatch at WARN level so it surfaces in monitoring dashboards.
-      logger.warn(
-        {
-          address: mismatch.address,
-          asset: mismatch.asset,
-          ledger: mismatch.ledger,
-          dbShares: mismatch.dbShares.toString(),
-          onchainShares: mismatch.onchainShares.toString(),
-          delta: mismatch.delta.toString(),
-        },
-        'reconcile: position mismatch detected',
-      );
+  // Each simulation is pinned by Soroban RPC to its own latest ledger. Record
+  // those ledgers plus the boundaries, then retry once if they drift too far.
+  const maxLedgerDrift = options.maxLedgerDrift ?? 1;
+  if (!Number.isSafeInteger(maxLedgerDrift) || maxLedgerDrift < 0) {
+    throw new Error('reconcile: maxLedgerDrift must be a non-negative integer');
+  }
+  let assessment: ReconciliationAssessment = { ledger: 0, inconclusive: true, mismatches: [] };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const firstLedger = await getLatestLedger(server);
+    const reads: ReconciliationRead[] = [];
+    for (const [address, dbShares] of dbPositions) {
+      const onchain = await getOnchainShares(server, contractId, address);
+      reads.push({ address, dbShares, onchainShares: onchain.shares, ledger: onchain.ledger });
     }
+    const lastLedger = await getLatestLedger(server);
+    assessment = assessReconciliationReads(reads, [firstLedger, lastLedger], maxLedgerDrift);
+    if (!assessment.inconclusive) break;
+    logger.warn(
+      { attempt: attempt + 1, ledger: assessment.ledger, maxLedgerDrift },
+      'reconcile: ledger drift exceeded tolerance; retrying comparison',
+    );
+  }
+  const { ledger, mismatches, inconclusive } = assessment;
+
+  for (const mismatch of mismatches) {
+    logger.warn(
+      {
+        address: mismatch.address,
+        asset: mismatch.asset,
+        ledger: mismatch.ledger,
+        dbShares: mismatch.dbShares.toString(),
+        onchainShares: mismatch.onchainShares.toString(),
+        delta: mismatch.delta.toString(),
+      },
+      'reconcile: position mismatch detected',
+    );
   }
 
   const durationMs = Date.now() - startTime;
@@ -383,6 +389,7 @@ export async function reconcilePositions(
     mismatches,
     discrepanciesByAsset: summarizeDiscrepancies(mismatches),
     durationMs,
+    inconclusive,
   };
 
   logger.info(
@@ -392,6 +399,7 @@ export async function reconcilePositions(
       mismatchCount: result.mismatchCount,
       discrepanciesByAsset: result.discrepanciesByAsset,
       durationMs,
+      inconclusive,
     },
     'reconcile: pass complete',
   );
