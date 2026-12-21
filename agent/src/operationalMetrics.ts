@@ -62,6 +62,13 @@ const events = {
   processingFailures: 0,
 };
 
+// Zero means no confirmed harvest has completed in this process.
+let lastConfirmedHarvestTimestampSeconds = 0;
+
+export function recordConfirmedHarvest(timestampMs: number): void {
+  lastConfirmedHarvestTimestampSeconds = timestampMs / 1000;
+}
+
 function escapeLabel(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/"/g, '\\"');
 }
@@ -107,6 +114,10 @@ export function recordEventProcessingFailure(): void {
 }
 
 export function renderOperationalMetrics(): string {
+  const hasConfirmedHarvest = lastConfirmedHarvestTimestampSeconds > 0;
+  const harvestAge = hasConfirmedHarvest
+    ? Math.max(0, Date.now() / 1000 - lastConfirmedHarvestTimestampSeconds)
+    : 0;
   const checkpointAge = events.lastCheckpointTimestamp > 0
     ? Math.max(0, Date.now() / 1000 - events.lastCheckpointTimestamp)
     : 1_000_000_000;
@@ -154,6 +165,15 @@ export function renderOperationalMetrics(): string {
     '# HELP neurowealth_event_listener_processing_failures_total Event processing failures.',
     '# TYPE neurowealth_event_listener_processing_failures_total counter',
     `neurowealth_event_listener_processing_failures_total{${labels}} ${events.processingFailures}`,
+    '# HELP neurowealth_harvest_last_confirmed_timestamp_seconds Unix timestamp of the last confirmed harvest, or zero if unknown.',
+    '# TYPE neurowealth_harvest_last_confirmed_timestamp_seconds gauge',
+    `neurowealth_harvest_last_confirmed_timestamp_seconds{${labels}} ${lastConfirmedHarvestTimestampSeconds}`,
+    '# HELP neurowealth_harvest_last_confirmed_age_seconds Age of the last confirmed harvest; zero when unknown (check the known gauge).',
+    '# TYPE neurowealth_harvest_last_confirmed_age_seconds gauge',
+    `neurowealth_harvest_last_confirmed_age_seconds{${labels}} ${harvestAge}`,
+    '# HELP neurowealth_harvest_has_confirmed_completion Whether any harvest has completed successfully.',
+    '# TYPE neurowealth_harvest_has_confirmed_completion gauge',
+    `neurowealth_harvest_has_confirmed_completion{${labels}} ${hasConfirmedHarvest ? 1 : 0}`,
   ];
   lines.push(
     '# HELP neurowealth_yield_skips_total Yield checks skipped by decision reason.',
