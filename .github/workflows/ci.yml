@@ -357,11 +357,9 @@ jobs:
           command: check
           # The vault workspace manifest drives the dependency graph.
           manifest-path: ./neurowealth-vault/Cargo.toml
-          # Policy lives in deny.toml at the repo root.
-          command-arguments: "--config deny.toml"
-          # Respect the [graph] settings in deny.toml instead of forcing
-          # --all-features (the action's default).
-          arguments: ""
+          # --config is a global option and must precede the check subcommand.
+          # Override the action default so feature selection stays in deny.toml.
+          arguments: "--config deny.toml"
 
       - name: Open or update advisory tracking issue
         # Only scheduled runs manage the tracking issue: a per-PR failure is
