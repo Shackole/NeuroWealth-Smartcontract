@@ -6,6 +6,30 @@ This document describes the technical architecture of the NeuroWealth Vault cont
 
 The NeuroWealth Vault is a Soroban smart contract that implements a non-custodial yield vault on the Stellar blockchain. Users deposit USDC, and an AI agent automatically deploys those funds across various yield-generating protocols.
 
+## Identifying issued assets
+
+On a given Stellar network, match both `asset_code` and `asset_issuer` on
+Horizon balance lines. A trustline for one issuer cannot receive the other's
+USDC. These synthetic Testnet examples represent two separate deployments.
+
+| Deployment | Classic identifier (code:issuer) | Agent configuration |
+| --- | --- | --- |
+| A | `USDC:GAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQDZ7H` | Set `USDC_ISSUER` to A's G address |
+| B | `USDC:GABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEJXA` | Set `USDC_ISSUER` to B's G address |
+
+`agent/src/apiRouter.ts` reads balances and `agent/src/transactionQueue.ts`
+constructs payments using that issuer and the fixed code `USDC`. Set
+`USDC_ISSUER_ADDRESS` in `agent/src/issuerFreezeMonitor.ts` to the same issuer.
+
+For each deployment, derive its Stellar Asset Contract (SAC) address with
+`new Asset('USDC', issuer).contractId(networkPassphrase)` using the selected
+network's passphrase. Pass that C address as `usdc_token` to the vault's
+`initialize` in `neurowealth-vault/contracts/vault/src/lib.rs` and set
+`NEXT_PUBLIC_USDC_TOKEN_CONTRACT_ID` in the frontend environment
+(`frontend/src/lib/vaultHelpers.ts`). Before requesting a signature, compare
+the derived address with the vault's `get_usdc_token` result and the frontend
+setting. Stop if any differ, even if both assets display as USDC.
+
 ## Storage Layout
 
 ### Instance Storage
