@@ -398,7 +398,7 @@ Our CI pipeline (`.github/workflows/ci.yml`) runs on every push and pull request
 | Public-function auth gate | `scripts/check-pub-fn-auth.sh` — every new state-changing function must have a `SECURITY.md` row |
 
 ### Release SBOM Generation
-The SBOM workflow (`.github/workflows/sbom-release.yml`) generates Software Bill of Materials (SBOM) for Rust crates and Node.js services when a GitHub release is published. The SBOMs are attached as assets to the release.
+The SBOM workflow (`.github/workflows/release-sbom.yml`) generates Software Bill of Materials (SBOM) for Rust and Node lockfiles and the agent and monitoring runtime images when a GitHub release is published. The SBOMs are attached as assets to the release.
 
 ### Adding a new state-changing function
 
