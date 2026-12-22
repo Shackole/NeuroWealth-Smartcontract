@@ -1,6 +1,9 @@
 name: Log Hygiene Check
 
 on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 * * * *"
   push:
     branches: ["main", "develop", "feat/**"]
   pull_request:
@@ -8,6 +11,7 @@ on:
 
 jobs:
   log-hygiene:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     name: No bare console.log in agent source
     runs-on: ubuntu-latest
 
@@ -34,3 +38,17 @@ jobs:
           fi
 
           echo "✅ No bare console.log calls found in agent source files."
+
+  ingestion-delay:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && vars.LOKI_URL != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Measure Loki ingestion delay
+        env:
+          LOKI_URL: ${{ vars.LOKI_URL }}
+          LOKI_TOKEN: ${{ secrets.LOKI_TOKEN }}
+        run: python3 .github/scripts/log_delay.py

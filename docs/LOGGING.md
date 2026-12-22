@@ -231,3 +231,19 @@ All logging must go through the structured pino logger.
 | `NODE_ENV` | — | `production` enables JSON-only transport |
 | `DD_API_KEY` | — | Datadog API key; enables pino-datadog-transport |
 | `DD_SITE` | `us1` | Datadog site region |
+
+### Synthetic ingestion delay
+
+Set the Actions variable `LOKI_URL` to the HTTPS gateway base URL and
+secret `LOKI_TOKEN` to a bearer credential with write and query access.
+The Log Hygiene Check workflow probes hourly when configured or on manual
+dispatch. Pull requests only run the existing source check.
+
+Each push to Loki uses a fresh UUID in the log line. The job summary reports
+elapsed time through first exact match (exit 0), no match within 120 seconds
+(exit 1), or transport/API failure including a stalled request (exit 2).
+This measures the Loki API path, excluding application forwarding.
+
+Run `python3 .github/scripts/log_delay_fixtures.py` for offline examples.
+The fake clock expects a stale line followed by a match at five seconds,
+a stale-only timeout at seven seconds and a separate connection error.
