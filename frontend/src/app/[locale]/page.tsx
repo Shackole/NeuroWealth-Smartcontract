@@ -137,7 +137,10 @@ export default function LandingPage() {
   // Fetch live stats with ISR-like revalidation
   useEffect(() => {
     fetch('/api/stats')
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error('Stats unavailable');
+        return r.json();
+      })
       .then((d: PlatformStats) => setStats(d))
       .catch(() => {/* use defaults */});
   }, []);
