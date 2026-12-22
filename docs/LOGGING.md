@@ -27,7 +27,7 @@ queryable in Datadog or Grafana Loki.
 | `version` | string | Package version from `npm_package_version` |
 | `pid` | number | Process ID |
 | `host` | string | Hostname |
-| `requestId` | string | UUID v4, present on all logs within a request context |
+| `requestId` | string | Forwarded ID or generated UUID v4 on request-bound records |
 | `userId` | string | First 16 hex chars of SHA-256(userId) — pseudonymous |
 | `message` / `msg` | string | Human-readable log message |
 | `err` / `error` | object | Serialised Error with `message`, `stack`, `type` |
@@ -123,15 +123,38 @@ Promtail's `json` pipeline stage.
 
 ## Request ID Tracing
 
-Every HTTP request gets a UUID v4 `requestId` generated in `requestContextMiddleware`
-(`agent/src/requestContext.ts`). The ID is:
+[App setup](../agent/src/app.ts) installs [request middleware](../agent/src/requestContext.ts)
+before the routes. It trims and reuses a nonempty `X-Request-ID` or generates
+a UUID with `crypto.randomUUID()`, echoes it in the response and stores it
+in AsyncLocalStorage. Use the [request logger](../agent/src/logger.ts)
+or pass the field explicitly. A plain logger call can omit it.
 
-- Stored in `AsyncLocalStorage` for the lifetime of the request
-- Echoed back in the `X-Request-ID` response header
-- Automatically included in every log call made within that request context
+### Trace a synthetic deposit
 
-If the gateway forwards an `X-Request-ID` header the existing value is reused,
-enabling end-to-end correlation from frontend → agent → database.
+Start with response header `X-Request-ID: demo-42`. Search for that
+`requestId` and the enqueue message, then follow the returned `jobId`
+within the transaction queue. These are selected fields from a hypothetical
+[queue](../agent/src/transactionQueue.ts) run with one failed worker attempt
+and a successful retry. The hash is a placeholder.
+
+```jsonl
+{"msg":"Transaction enqueued","requestId":"demo-42","jobId":"73","type":"deposit"}
+{"msg":"Processing transaction job","requestId":"demo-42","jobId":"73","type":"deposit","attempt":0}
+{"msg":"Processing transaction job","requestId":"demo-42","jobId":"73","type":"deposit","attempt":1}
+{"msg":"Transaction submitted successfully","requestId":"demo-42","jobId":"73","txHash":"HASH_A","ledger":420}
+{"msg":"Transaction job completed","requestId":"demo-42","jobId":"73","txHash":"HASH_A"}
+```
+
+| Boundary | What survives |
+|---|---|
+| HTTP to queue | A new HTTP attempt gets a fresh ID unless the caller resends one. `enqueueTransaction` prefers `data.requestId`, otherwise reads `getRequestId()`. Outside context, `unknown` cannot identify a request. [API routes](../agent/src/api.ts) do not directly enqueue this job. The example assumes a caller passes the ID across that gap. |
+| Queue to worker | Bull assigns `job.id` at `transactionQueue.add`. Retries of that job keep its ID and stored request ID. `attempt` reads `job.attemptsMade`. A duplicate returns null and the warning omits the original job ID. Exhaustion copies the data to a dead-letter job with ID `dlq:73`. |
+| Worker to network | `submitWithSequenceRetry` rebuilds and signs after a sequence mismatch. Its warning counts inner attempts from one and omits both IDs. Do not join by timing alone. The successful submission response supplies `response.hash` as `txHash`. A rebuilt transaction can have a different hash. The completion record repeats the result of the same submission. |
+
+Keep addresses, signed payloads and raw errors out of shared traces.
+A [yield check](../agent/src/yieldCheckJob.ts) generates its own
+`yield-check-<counter>-<milliseconds>` identifier. Sharing the field name
+`jobId` does not establish a link to a Bull job.
 
 ### Usage in route handlers
 
