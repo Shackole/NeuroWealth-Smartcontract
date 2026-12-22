@@ -8,10 +8,10 @@
  *   DECIMAL_PLACES = 7  →  1 USDC = 10_000_000 stroops
  */
 
+import { stellarConfig } from '@/lib/stellarConfig';
 import {
   rpc as SorobanRpc,
   TransactionBuilder,
-  Networks,
   Contract,
   Address,
   nativeToScVal,
@@ -26,13 +26,7 @@ import { getVaultErrorPresentation } from '@/lib/vaultErrors';
 export const DECIMAL_PLACES = 7;
 export const STROOP = 10 ** DECIMAL_PLACES; // 1 USDC in raw units
 
-const RPC_URL =
-  process.env.NEXT_PUBLIC_SOROBAN_RPC_URL || 'https://soroban-testnet.stellar.org';
-const NETWORK_PASSPHRASE =
-  process.env.NEXT_PUBLIC_SOROBAN_NETWORK_PASSPHRASE || Networks.TESTNET;
-const VAULT_CONTRACT_ID =
-  process.env.NEXT_PUBLIC_VAULT_CONTRACT_ID ||
-  'CDLZFC3SYJYD7M6LJEFAPCHRLHAFKP6WYTHRF3EGO5CYD3EP4GZGM37T';
+const { rpcUrl: RPC_URL, passphrase: NETWORK_PASSPHRASE, vaultId: VAULT_CONTRACT_ID } = stellarConfig;
 
 /** Build an explorer link for the same network used to submit vault transactions. */
 export function explorerUrl(txHash: string): string | undefined {
@@ -78,7 +72,7 @@ function getContract() {
  * to the vault balance.
  */
 export async function fetchUsdcWalletBalance(publicKey: string): Promise<number> {
-  const usdcTokenId = process.env.NEXT_PUBLIC_USDC_TOKEN_CONTRACT_ID;
+  const usdcTokenId = stellarConfig.tokenId;
 
   if (!usdcTokenId) {
     try {

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { VaultClient } from '@neurowealth/vault-client';
+import { stellarConfig } from '@/lib/stellarConfig';
 
 /**
  * GET /api/asset-breakdown
@@ -18,14 +19,10 @@ import { VaultClient } from '@neurowealth/vault-client';
  * 1 USDC = 10_000_000 raw units.
  */
 
-const RPC_URL =
-  process.env.NEXT_PUBLIC_SOROBAN_RPC_URL ?? 'https://soroban-testnet.stellar.org';
-const NETWORK_PASSPHRASE =
-  process.env.NEXT_PUBLIC_SOROBAN_NETWORK_PASSPHRASE ?? 'Test SDF Network ; September 2015';
-const VAULT_CONTRACT_ID =
-  process.env.NEXT_PUBLIC_VAULT_CONTRACT_ID ?? 'CDLZFC3SYJYD7M6LJEFAPCHRLHAFKP6WYTHRF3EGO5CYD3EP4GZGM37T';
+const { rpcUrl: RPC_URL, passphrase: NETWORK_PASSPHRASE, vaultId: VAULT_CONTRACT_ID } = stellarConfig;
+
 const SERVICE_PUBLIC_KEY =
-  process.env.SERVICE_PUBLIC_KEY ?? process.env.NEXT_PUBLIC_VAULT_CONTRACT_ID ?? '';
+  process.env.SERVICE_PUBLIC_KEY ?? '';
 
 // Server-side cache — avoids hitting the RPC node on every SWR tick
 let cachedBreakdown: { idle: bigint; deployed: bigint } | null = null;

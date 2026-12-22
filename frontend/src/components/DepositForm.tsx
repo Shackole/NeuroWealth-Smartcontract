@@ -1,5 +1,6 @@
 'use client';
 
+import { stellarConfig } from '@/lib/stellarConfig';
 import { AssetAmountInput } from '@/components/AssetAmountInput';
 
 /**
@@ -270,7 +271,7 @@ const SuccessState: React.FC<SuccessStateProps> = ({
       )}
 
       <p className="text-xs text-emerald-400 bg-emerald-500/10 py-2 px-3 rounded-lg border border-emerald-500/20 mb-6 mt-3">
-        Confirmed on Stellar Testnet · ~3–5 second finality
+        Confirmed on {stellarConfig.label} · ~3–5 second finality
       </p>
 
       <button

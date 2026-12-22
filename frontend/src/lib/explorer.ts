@@ -1,14 +1,10 @@
+import { stellarConfig } from '@/lib/stellarConfig';
 import { Networks } from '@stellar/stellar-sdk';
-
-const selectedNetwork =
-  process.env.NEXT_PUBLIC_SOROBAN_NETWORK_PASSPHRASE ||
-  process.env.NEXT_PUBLIC_STELLAR_NETWORK ||
-  'testnet';
 
 /** Returns a Stellar Expert URL for a valid transaction hash on a supported network. */
 export function getExplorerUrl(
   txHash: string | null | undefined,
-  network = selectedNetwork,
+  network: string = stellarConfig.network,
 ): string | undefined {
   if (txHash?.length !== 64 || !/^[0-9a-f]+$/i.test(txHash)) return undefined;
 
@@ -18,11 +14,11 @@ export function getExplorerUrl(
     case 'stellar mainnet':
     case 'public':
     case Networks.PUBLIC.toLowerCase():
-      return `https://stellar.expert/explorer/public/tx/${txHash}`;
+      return stellarConfig.network === 'mainnet' ? `${stellarConfig.explorer}/tx/${txHash}` : undefined;
     case 'testnet':
     case 'stellar testnet':
     case Networks.TESTNET.toLowerCase():
-      return `https://stellar.expert/explorer/testnet/tx/${txHash}`;
+      return stellarConfig.network === 'testnet' ? `${stellarConfig.explorer}/tx/${txHash}` : undefined;
     default:
       return undefined;
   }

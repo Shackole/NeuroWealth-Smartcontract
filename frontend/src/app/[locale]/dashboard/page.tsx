@@ -1,5 +1,6 @@
 'use client';
 
+import { stellarConfig } from '@/lib/stellarConfig';
 import React, { useState } from 'react';
 import { Header } from '@/components/Header';
 import { BalanceCard } from '@/components/BalanceCard';
@@ -91,7 +92,7 @@ export default function DashboardViewPage() {
           <LazyPortfolioChart
             data={publicKey ? chartData : []}
             defaultApy={vaultState.apy}
-            network="Stellar Testnet"
+            network={stellarConfig.label}
             isConnected={Boolean(publicKey)}
           />
         </section>

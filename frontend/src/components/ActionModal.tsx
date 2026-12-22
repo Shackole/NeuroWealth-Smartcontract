@@ -1,5 +1,6 @@
 'use client';
 
+import { stellarConfig } from '@/lib/stellarConfig';
 import { AssetAmountInput } from '@/components/AssetAmountInput';
 
 import React, { useState, useEffect, useCallback } from 'react';
@@ -166,7 +167,7 @@ export const ActionModal: React.FC<ActionModalProps> = ({
     sharesEstimate: parseFloat(estimatedShares),
     sharesSymbol: 'NV-SHARES',
     networkFee: '< 0.00001 XLM',
-    networkName: 'Stellar Testnet',
+    networkName: stellarConfig.label,
     userPublicKey: userPublicKey || '',
     txHash: txHash || undefined,
     ledgerSequence: ledgerSeq,
