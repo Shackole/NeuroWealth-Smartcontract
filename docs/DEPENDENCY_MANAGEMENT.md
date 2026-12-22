@@ -60,3 +60,26 @@ The `deny.toml` allow-list includes MIT, Apache-2.0, ISC, BSD-2-Clause, and
 BSD-3-Clause, plus the explicitly documented compatible licenses already used
 by the Rust dependency graph. New licenses require review and an update to
 `deny.toml`; do not add a license exception only to make CI green.
+## Scheduled cargo-deny triage for #234
+
+From the repository root, use the same argument order as the CI action.
+
+```sh
+cargo deny --manifest-path ./neurowealth-vault/Cargo.toml --config deny.toml check
+```
+
+The [September scheduled run](https://github.com/Shackole/NeuroWealth-Smartcontract/actions/runs/36306712209)
+rejected the configuration flag before evaluating policy. After moving the flag
+before `check`, the [first PR scan](https://github.com/Shackole/NeuroWealth-Smartcontract/actions/runs/50931878206/job/157226163612)
+identified the following items.
+
+- `neurowealth-vault/Cargo.lock` now pins serde_json 1.0.157 for
+  RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659, and spin
+  0.9.9 to replace the yanked 0.9.8.
+- `deny.toml` temporarily excepts RUSTSEC-2026-0387 and RUSTSEC-2026-0620.
+  Review the crypto-bigint and curve25519-dalek pins on each Soroban host
+  upgrade. Remove the corresponding exception when the graph resolves a
+  patched release. These exceptions do not fix native host dependencies.
+
+The [updated PR scan](https://github.com/Shackole/NeuroWealth-Smartcontract/actions/runs/50932309038/job/157227765225)
+passed. Verify the next scheduled scan separately before closing #234.

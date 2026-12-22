@@ -39,6 +39,7 @@ unsound = "workspace"
 id     = "RUSTSEC-2024-0436"
 reason = "Indirect dependency of soroban-sdk-macros; no upstream upgrade path available in current soroban-sdk version"
 
+# Owner for both exceptions: Engineering Lead. Next review: 2027-01-04.
 # Soroban 29 host dependencies. Recheck both pins each sprint and remove
 # these exceptions when the SDK resolves patched versions.
 [[advisories.ignore]]
