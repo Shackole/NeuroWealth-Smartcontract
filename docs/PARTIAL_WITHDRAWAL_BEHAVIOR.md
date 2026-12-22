@@ -1,5 +1,7 @@
 # Partial Withdrawal Behaviour (Issue #55)
 
+For a read-only reconciliation, see [Inspect a partial exit](#inspect-a-partial-exit).
+
 > Historical note: this document records the original single-protocol
 > withdrawal scenarios. For the current contract behavior, including
 > proportional withdrawals in multi-protocol mode and paused-vault emergency
@@ -189,3 +191,45 @@ See the "Fairness and DoS" section below.
 - `ARCHITECTURE.md` — "Idle vs Deployed Asset Tracking" and rebalance flow.
 - `neurowealth-vault/contracts/vault/src/tests/test_partial_withdrawal.rs` —
   integration tests that directly verify the behaviour described here.
+
+## Inspect a partial exit
+
+Use read-only simulations and settled transaction history. Never submit a
+withdrawal to reproduce a result. All numbers below are raw integers
+(10,000,000 asset units per USDC). Share units are a separate quantity.
+
+1. **Before** — Record the network, vault, user, ledger and
+   [USDC token](../neurowealth-vault/contracts/vault/src/lib.rs#L8834).
+   Capture the first column below at a consistent ledger. For an earlier
+   exit use saved snapshots or historical state. Latest reads alone cannot
+   reconstruct the previous position.
+2. **Receipt** — Find the successful transaction by hash and ledger. Match
+   the vault's [withdrawal event](../neurowealth-vault/contracts/vault/src/lib.rs#L2844)
+   to the user. Suppose a request for 80,000,000 could assemble only
+   50,000,000. At 1.25 assets per share the burn is
+   ceil(50,000,000 × 400,000,000 / 500,000,000) = 40,000,000.
+   Converting back rounds down to 50,000,000. Check event fields
+   `shares = 40000000` and `amount = 50000000` against the burn and token
+   transfer. Use the event for the payout even when rounding matters.
+3. **After** — Repeat the reads after inclusion. Record each ledger and
+   isolate other transfers or vault activity before attributing differences.
+
+| Read | Before | After |
+| --- | ---: | ---: |
+| [get_shares(user)](../neurowealth-vault/contracts/vault/src/lib.rs#L8182) | 100,000,000 | 60,000,000 |
+| [get_balance(user)](../neurowealth-vault/contracts/vault/src/lib.rs#L8037) | 125,000,000 | 75,000,000 |
+| [get_total_assets()](../neurowealth-vault/contracts/vault/src/lib.rs#L8120) | 500,000,000 | 450,000,000 |
+| [get_total_shares()](../neurowealth-vault/contracts/vault/src/lib.rs#L8149) | 400,000,000 | 360,000,000 |
+| USDC token `balance(user)` | 20,000,000 | 70,000,000 |
+
+The wallet gained 50,000,000 and the user retained 60,000,000 shares.
+Their value is floor(60,000,000 × 450,000,000 / 360,000,000) = 75,000,000.
+At this unchanged rate, 75,000,000 + 50,000,000 = 125,000,000.
+The unfilled 30,000,000 has no separate queue entry.
+
+If assets rise to 468,000,000 before the second read with supply unchanged,
+[convert_to_assets(60000000)](../neurowealth-vault/contracts/vault/src/lib.rs#L8630)
+now returns 78,000,000. The apparent position drop is only 47,000,000.
+The intervening gain explains the difference. Losses move it the other way.
+Use the execution ledger for the burn calculation and the later rate only
+to value the remaining shares.
