@@ -1,5 +1,6 @@
 'use client';
 
+import { translateVaultError } from '@/lib/vaultErrors';
 import { AssetAmountInput } from '@/components/AssetAmountInput';
 
 import React, { useState } from 'react';
@@ -48,8 +49,8 @@ export const WithdrawForm: React.FC<WithdrawFormProps> = ({
         setSuccessTx(res.txHash);
         if (onSuccess) onSuccess(res.txHash);
       }
-    } catch (err: any) {
-      setError(err?.message || 'Withdrawal failed');
+    } catch (err: unknown) {
+      setError(translateVaultError(err));
     } finally {
       setLoading(false);
       setActionType(null);
@@ -69,8 +70,8 @@ export const WithdrawForm: React.FC<WithdrawFormProps> = ({
         setSuccessTx(res.txHash);
         if (onSuccess) onSuccess(res.txHash);
       }
-    } catch (err: any) {
-      setError(err?.message || 'Withdraw All failed');
+    } catch (err: unknown) {
+      setError(translateVaultError(err));
     } finally {
       setLoading(false);
       setActionType(null);

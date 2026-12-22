@@ -21,7 +21,7 @@ import {
 import { getExplorerUrl } from './explorer';
 import { signWithFreighter } from '@/lib/freighter';
 import type { Strategy } from '@/lib/depositSchema';
-import { getVaultErrorPresentation } from '@/lib/vaultErrors';
+export { translateVaultError as humanizeError } from '@/lib/vaultErrors';
 
 export const DECIMAL_PLACES = 7;
 export const STROOP = 10 ** DECIMAL_PLACES; // 1 USDC in raw units
@@ -363,14 +363,4 @@ export async function executeDeposit(
   const depositHash = await submitAndConfirm(depositXdr);
 
   return { strategyHash, depositHash };
-}
-
-// ─── Human-readable error messages ───────────────────────────────────────────
-
-/**
- * Translate raw contract / SDK error messages into user-friendly strings.
- */
-export function humanizeError(error: unknown): string {
-  const presentation = getVaultErrorPresentation(error);
-  return `${presentation.message} ${presentation.action}`;
 }

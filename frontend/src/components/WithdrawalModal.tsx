@@ -1,5 +1,6 @@
 'use client';
 
+import { translateVaultError } from '@/lib/vaultErrors';
 import { AssetAmountInput } from '@/components/AssetAmountInput';
 
 import React, { useState, useCallback } from 'react';
@@ -104,9 +105,7 @@ export const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
 
       setStep('success');
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Transaction failed. Please try again.';
-      console.error('Withdrawal failed:', err);
-      setErrorMsg(message);
+      setErrorMsg(translateVaultError(err));
       setStep('error');
     }
   }, [userPublicKey, isWithdrawAll, numAmount, balance, onSuccess]);
