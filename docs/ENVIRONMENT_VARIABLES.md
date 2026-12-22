@@ -1,5 +1,7 @@
 # Environment Variable Reference
 
+[Jump to when configuration changes take effect](#when-configuration-changes-take-effect)
+
 Names and defaults below are taken from the current service code, Compose
 files, and checked-in templates. A value described as a placeholder must be
 replaced before the feature is used. Do not commit populated `.env` files or
@@ -91,3 +93,25 @@ Deployment-only database, Redis, AWS, Railway, Twilio, and alert credentials
 belong in the provider's secret manager or workload identity configuration,
 not in this repository. For the local run sequence and ports, see
 [`LOCAL_DEVELOPMENT.md`](LOCAL_DEVELOPMENT.md).
+
+## When configuration changes take effect
+
+| Setting and reader | When read | How to apply a change |
+| --- | --- | --- |
+| [Portfolio hook](../frontend/src/lib/useRealtimePortfolio.ts#L42) · `NEXT_PUBLIC_WS_URL` | Next.js embeds the public default in client code during the production build. | Rebuild and deploy the frontend, then reload the page. Restarting the old bundle leaves the old URL in place. |
+| [Stats route](../frontend/src/app/api/stats/route.ts#L29) · `AGENT_METRICS_URL` | The server reads it when fetching fresh stats. Cached results can last 60 seconds. | Update the server environment and restart or redeploy the server instances. Allow for cached responses. |
+| [Agent entry point](../agent/src/index.ts#L30) · `PORT` | Module initialization parses the port once before [starting the listener](../agent/src/index.ts#L122). | Restart the agent with the new environment or recreate the container. Update port mappings and probes together. |
+| [CD preview pull](../.github/workflows/cd.yml#L145) · `VERCEL_TOKEN` | GitHub Actions supplies the secret to the Vercel CLI in the deployment job. | Rotate the Actions secret and start a new workflow run. Keep the token out of client variables and logs. |
+
+### Verify with placeholders
+
+From the repository root, check the agent's parsing expression in an
+isolated Node process. This starts no listener and prints only the port.
+
+```bash
+PORT=4301 node -e "console.log(parseInt(process.env.PORT || '3001', 10))"
+PORT=4302 node -e "console.log(parseInt(process.env.PORT || '3001', 10))"
+```
+
+Expect `4301` and then `4302`. Each invocation gets its own environment.
+The running agent keeps the port it read at startup.
