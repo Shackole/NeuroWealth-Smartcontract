@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inspect portfolio history</title>
+<style>
+body { background:#090f21; color:#eef2ff; font:1rem/1.5 system-ui; margin:4vh auto; max-width:30rem; padding:1rem }
+main { background:#161f36; padding:1rem; border-radius:20px; overflow-wrap:anywhere }
+h1 { font-size:1.3rem; margin:0 }
+svg { width:100%; display:block; margin:1rem auto }
+output { display:block; padding:.8rem; background:#090f21; border-radius:12px; font-variant-numeric:tabular-nums }
+strong { display:block; font-size:1.5rem; color:#67ebbd }
+nav { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,6rem),1fr)); gap:.65rem; margin-top:1rem }
+button { font:inherit; color:white; background:#4338ca; min-height:52px; border:0; border-radius:12px }
+button[aria-disabled=true] { background:#303950; color:#cbd5e1 }
+button:focus-visible { outline:3px solid #fcd34d; outline-offset:3px }
+</style>
+<main>
+<h1>Portfolio value</h1>
+December 2026 · Sample data
+<svg viewBox="0 0 320 105" aria-hidden="true">
+  <polyline fill="none" stroke="#34d399" stroke-width="3"/>
+  <path stroke="#fff" stroke-dasharray="3 3"/>
+  <circle r="6" fill="#fcd34d" stroke="#101827" stroke-width="2"/>
+</svg>
+<output aria-label="Selected portfolio sample" aria-live="polite" aria-atomic="true"></output>
+<nav aria-label="Inspect portfolio samples">
+  <button aria-label="First sample">First</button>
+  <button aria-label="Previous sample">Previous</button>
+  <button aria-label="Next sample">Next</button>
+  <button aria-label="Last sample">Last</button>
+</nav>
+</main>
+<p>Tab to a control. Enter or Space activates it. Left and Right move one day. Home and End jump to the limits.</p>
+<details><summary>Usability check for PortfolioChart</summary>
+At 320 CSS pixels, tap First, Next and Last without dragging. Expect Dec 1, 2 and 15. Repeat with keys. Verify the date and value remain above the controls after focus leaves, each change is announced once and further steps at either end keep focus without wrapping.</details>
+<script>
+const values = [1080,1110,1100,1140,1120,1150,1130,1180,1170,1160,1190,1220,1210,1230,1250];
+const last = values.length - 1;
+const points = values.map((value, i) => [10 + 300*i/last, 95 - (value-1080)/2]);
+document.querySelector('polyline').setAttribute('points', points.join(' '));
+const buttons = document.querySelectorAll('button');
+let current;
+function select(index) {
+  if (index < 0 || index > last || index === current) return;
+  current = index;
+  const [x,y] = points[index];
+  const dot = document.querySelector('circle');
+  dot.setAttribute('cx', x);
+  dot.setAttribute('cy', y);
+  document.querySelector('path').setAttribute('d', 'M'+x+' 0 V105');
+  document.querySelector('output').innerHTML =
+    `Dec ${index+1} · Sample ${index+1} of ${values.length}<strong>${values[index].toFixed(2)} USDC</strong>`;
+  buttons.forEach((button,i) => button.setAttribute('aria-disabled', i<2 ? index===0 : index===last));
+}
+buttons.forEach((button,i) => button.onclick = () => {
+  if (button.getAttribute('aria-disabled') !== 'true') select([0,current-1,current+1,last][i]);
+});
+document.querySelector('nav').onkeydown = event => {
+  const index = {Home:0, End:last, ArrowLeft:current-1, ArrowRight:current+1}[event.key];
+  if (typeof index === 'number') {
+    event.preventDefault();
+    select(index);
+  }
+};
+select(last);
+</script>
+</html>
