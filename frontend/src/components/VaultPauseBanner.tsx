@@ -1,5 +1,6 @@
 'use client';
 
+import Link from "next/link";
 /**
  * VaultPauseBanner
  *
@@ -124,9 +125,9 @@ export function VaultPauseBanner() {
                   </>}
             </p>
             {status.withdrawals_allowed === true && (
-              <a href="/withdraw" className="inline-flex mt-2 text-xs font-semibold underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-900">
+              <Link href="/withdraw" className="inline-flex mt-2 text-xs font-semibold underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-900">
                 Review available withdrawals
-              </a>
+              </Link>
             )}
           </div>
         </div>

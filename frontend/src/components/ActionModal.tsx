@@ -3,7 +3,7 @@
 import { AssetAmountInput } from '@/components/AssetAmountInput';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { X, ArrowDownLeft, ArrowUpRight, Loader2, RefreshCw } from 'lucide-react';
+import { CheckCircle2, X, ArrowDownLeft, ArrowUpRight, Loader2, RefreshCw } from 'lucide-react';
 import { signWithFreighter } from '@/lib/freighter';
 import { fetchVaultCapState } from '@/lib/stellar';
 import { VaultCapIndicator, VaultCapData } from '@/components/VaultCapIndicator';

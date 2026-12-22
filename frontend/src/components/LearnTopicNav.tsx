@@ -60,6 +60,14 @@ export function LearnTopicNav({ topics }: LearnTopicNavProps) {
     return () => observer.disconnect();
   }, [topics]);
 
+  const closeDrawer = useCallback(() => {
+    setDrawerOpen(false);
+    // Restore focus to the trigger button after the state update paints.
+    requestAnimationFrame(() => {
+      triggerRef.current?.focus();
+    });
+  }, []);
+
   // Close drawer on Escape.
   useEffect(() => {
     if (!drawerOpen) return;
@@ -68,7 +76,7 @@ export function LearnTopicNav({ topics }: LearnTopicNavProps) {
     };
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [drawerOpen]);
+  }, [drawerOpen, closeDrawer]);
 
   // Trap focus inside the drawer when it is open.
   useEffect(() => {
@@ -81,14 +89,6 @@ export function LearnTopicNav({ topics }: LearnTopicNavProps) {
     }
   }, [drawerOpen]);
 
-  const closeDrawer = useCallback(() => {
-    setDrawerOpen(false);
-    // Restore focus to the trigger button after the state update paints.
-    requestAnimationFrame(() => {
-      triggerRef.current?.focus();
-    });
-  }, []);
-
   const handleTopicClick = (id: string) => {
     // Navigate to the section.
     const el = document.getElementById(id);
@@ -100,7 +100,7 @@ export function LearnTopicNav({ topics }: LearnTopicNavProps) {
     closeDrawer();
   };
 
-  const NavList = ({ onClick }: { onClick?: (id: string) => void }) => (
+  const renderNavList = (onClick?: (id: string) => void) => (
     <ul role="list" className="space-y-1">
       {topics.map((topic) => {
         const isActive = topic.id === activeTopic;
@@ -188,7 +188,7 @@ export function LearnTopicNav({ topics }: LearnTopicNavProps) {
             </div>
 
             <nav aria-label="Vault topics" className="p-4 flex-1">
-              <NavList onClick={handleTopicClick} />
+              {renderNavList(handleTopicClick)}
             </nav>
           </div>
         </div>
@@ -205,7 +205,7 @@ export function LearnTopicNav({ topics }: LearnTopicNavProps) {
           Topics
         </p>
         <nav>
-          <NavList />
+          {renderNavList()}
         </nav>
       </aside>
     </>
