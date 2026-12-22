@@ -6,7 +6,7 @@ import { AssetAmountInput } from '@/components/AssetAmountInput';
  * DepositForm.tsx
  *
  * Full deposit flow component:
- *   1. Amount input with Zod validation (min 1 USDC, max 10,000 USDC)
+ *   1. Amount input with Zod validation and live contract checks before signing
  *   2. Max button that prefills the user's USDC wallet balance
  *   3. Strategy selector defaulting to Balanced
  *   4. Transaction preview modal (calls preview_deposit_to_shares RPC)
@@ -458,8 +458,8 @@ export const DepositForm: React.FC<DepositFormProps> = ({
 
   // ── Max button ────────────────────────────────────────────────────────────
   const handleMax = () => {
-    const maxAllowed = Math.min(usdcBalance, 10_000);
-    setValue('amount', maxAllowed > 0 ? maxAllowed.toFixed(2) : '', {
+    const maxAllowed = usdcBalance;
+    setValue('amount', maxAllowed > 0 ? maxAllowed.toFixed(7) : '', {
       shouldValidate: true,
     });
   };
@@ -481,12 +481,13 @@ export const DepositForm: React.FC<DepositFormProps> = ({
     setView('signing');
     setSigningStep(0);
 
-    const amount = parseFloat(watchedAmount);
+    const amount = watchedAmount;
     const strategy = watchedStrategy;
 
+    let progressInterval: ReturnType<typeof setInterval> | undefined;
     try {
       // Simulate progress steps during signing
-      const progressInterval = setInterval(() => {
+      progressInterval = setInterval(() => {
         setSigningStep((s) => Math.min(s + 1, SIGNING_STEPS.length - 2));
       }, 2500);
 
@@ -502,6 +503,7 @@ export const DepositForm: React.FC<DepositFormProps> = ({
       setView('success');
       onDepositSuccess?.();
     } catch (err) {
+      clearInterval(progressInterval);
       setErrorMessage(humanizeError(err));
       setView('error');
     }
@@ -604,8 +606,6 @@ export const DepositForm: React.FC<DepositFormProps> = ({
                     value={watchedAmount}
                     onPasteAmount={(value) => setValue('amount', value, { shouldValidate: true, shouldDirty: true })}
                     step="0.01"
-                    min="1"
-                    max="10000"
                     placeholder="0.00"
                     className={`w-full bg-slate-900 border rounded-xl py-3 px-4 pr-20 text-white font-mono text-lg focus:outline-none transition-colors ${
                       errors.amount

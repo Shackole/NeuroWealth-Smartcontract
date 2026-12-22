@@ -321,6 +321,49 @@ export async function executeWithdrawal(
 
 // ─── Deposit flow ─────────────────────────────────────────────────────────────
 
+class DepositLimitError extends Error {}
+
+function formatLimit(raw: bigint) {
+  const value = raw > 0n ? raw : 0n;
+  return `${value / 10000000n}.${String(value % 10000000n).padStart(7, '0')} USDC`;
+}
+
+// Simulate read-only getters with the same account, network and vault as the write.
+async function checkDepositLimits(publicKey: string, amount: bigint) {
+  const server = getServer();
+  const contract = getContract();
+
+  async function read(method: string) {
+    // TransactionBuilder increments the source sequence, so use separate accounts.
+    const account = await server.getAccount(publicKey);
+    const args = method === 'get_balance' ? [new Address(publicKey).toScVal()] : [];
+    const tx = new TransactionBuilder(account, {
+      fee: '100', networkPassphrase: NETWORK_PASSPHRASE,
+    }).addOperation(contract.call(method, ...args)).setTimeout(30).build();
+    const sim = await server.simulateTransaction(tx);
+    if (!SorobanRpc.Api.isSimulationSuccess(sim) || !sim.result) throw new Error(method);
+    const value = scValToNative(sim.result.retval);
+    if (typeof value !== 'bigint' || value < 0n) throw new Error(method);
+    return value;
+  }
+
+  const [min, max, userCap, balance, tvlCap, assets] = await Promise.all([
+    read('get_min_deposit'), read('get_max_deposit'), read('get_user_deposit_cap'),
+    read('get_balance'), read('get_tvl_cap'), read('get_total_assets'),
+  ]).catch(() => {
+    throw new DepositLimitError('Cannot verify current deposit limits. Try again before signing.');
+  });
+
+  if (amount < min) throw new DepositLimitError(`Minimum deposit is ${formatLimit(min)}.`);
+  const limits = [{ label: 'Per-transaction maximum', remaining: max }];
+  if (userCap > 0n) limits.push({ label: 'User deposit cap', remaining: userCap - balance });
+  if (tvlCap > 0n) limits.push({ label: 'Vault TVL cap', remaining: tvlCap - assets });
+  const limit = limits.reduce((a, b) => a.remaining <= b.remaining ? a : b);
+  if (amount > limit.remaining) {
+    throw new DepositLimitError(`${limit.label} allows up to ${formatLimit(limit.remaining)} now.`);
+  }
+}
+
 export interface DepositResult {
   strategyHash?: string;
   depositHash: string;
@@ -335,11 +378,18 @@ export interface DepositResult {
  */
 export async function executeDeposit(
   publicKey: string,
-  amountUsdc: number,
+  amountUsdc: string,
   strategy: Strategy,
 ): Promise<DepositResult> {
   const contract = getContract();
-  const rawAmount = toRawUnits(amountUsdc);
+  const input = amountUsdc.trim();
+  if (!/^\d+(?:\.\d{1,7})?$/.test(input)) {
+    throw new DepositLimitError('Enter a USDC amount with up to seven decimal places.');
+  }
+  const [whole, fraction = ''] = input.split('.');
+  const rawAmount = BigInt(whole + fraction.padEnd(7, '0'));
+  if (rawAmount <= 0n) throw new DepositLimitError('Deposit must be positive.');
+  await checkDepositLimits(publicKey, rawAmount);
   const strategySymbol = strategyToSymbol(strategy);
 
   // ── 1. Set user strategy ──────────────────────────────────────────────────
@@ -353,6 +403,7 @@ export async function executeDeposit(
   const strategyHash = await submitAndConfirm(strategyXdr);
 
   // ── 2. Deposit into vault ─────────────────────────────────────────────────
+  await checkDepositLimits(publicKey, rawAmount);
   const depositOp = contract.call(
     'deposit',
     new Address(publicKey).toScVal(),
@@ -371,6 +422,7 @@ export async function executeDeposit(
  * Translate raw contract / SDK error messages into user-friendly strings.
  */
 export function humanizeError(error: unknown): string {
+  if (error instanceof DepositLimitError) return error.message;
   const presentation = getVaultErrorPresentation(error);
   return `${presentation.message} ${presentation.action}`;
 }

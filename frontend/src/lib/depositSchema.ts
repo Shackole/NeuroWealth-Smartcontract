@@ -18,12 +18,6 @@ export const depositSchema = z.object({
       message: 'Use a period for decimals and do not include grouping separators',
     })
     .refine((val) => parseFloat(val) > 0, { message: 'Amount must be greater than zero' })
-    .refine((val) => parseFloat(val) >= MIN_DEPOSIT_USDC, {
-      message: `Minimum deposit is ${MIN_DEPOSIT_USDC} USDC`,
-    })
-    .refine((val) => parseFloat(val) <= MAX_DEPOSIT_USDC, {
-      message: `Maximum deposit is ${MAX_DEPOSIT_USDC.toLocaleString()} USDC`,
-    })
     .refine((val) => {
       const fraction = val.split('.')[1];
       return !fraction || fraction.length <= 7;
