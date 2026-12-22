@@ -4,6 +4,8 @@
  * Intercepted by MSW in test environments.
  */
 
+import { requireVaultNetwork } from './vaultNetwork';
+
 export interface ContractResponse<T = any> {
   success: boolean;
   txHash?: string;
@@ -16,6 +18,7 @@ export async function depositToVault(user: string, amount: number): Promise<Cont
   if (amount <= 0) {
     throw new Error('Deposit amount must be greater than zero');
   }
+  await requireVaultNetwork();
   const res = await fetch('/api/contract/deposit', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -31,6 +34,7 @@ export async function withdrawFromVault(user: string, amount: number): Promise<C
   if (amount <= 0) {
     throw new Error('Withdrawal amount must be greater than zero');
   }
+  await requireVaultNetwork();
   const res = await fetch('/api/contract/withdraw', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -43,6 +47,7 @@ export async function withdrawFromVault(user: string, amount: number): Promise<C
 }
 
 export async function withdrawAllFromVault(user: string): Promise<ContractResponse<{ amountWithdrawn?: number; sharesBurned?: number }>> {
+  await requireVaultNetwork();
   const res = await fetch('/api/contract/withdraw_all', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -55,6 +60,7 @@ export async function withdrawAllFromVault(user: string): Promise<ContractRespon
 }
 
 export async function setUserStrategy(user: string, strategy: 'conservative' | 'balanced' | 'growth'): Promise<ContractResponse<{ strategy: string }>> {
+  await requireVaultNetwork();
   const res = await fetch('/api/contract/set_user_strategy', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

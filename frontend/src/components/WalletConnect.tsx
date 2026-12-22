@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import { REQUIRED_NETWORK, requireVaultNetwork, walletNetwork } from '@/lib/vaultNetwork';
+import React, { useEffect, useState } from 'react';
 import { Wallet, LogOut, Users, X } from 'lucide-react';
 import { shortenAddress } from '@/lib/stellar';
 import { useWalletStore } from '@/lib/walletStore';
@@ -25,9 +26,48 @@ export const WalletConnect: React.FC<WalletConnectProps> = ({
   const network = useWalletStore((state) => state.network);
   const [isSelectorOpen, setIsSelectorOpen] = useState(false);
 
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (!publicKey) return;
+    let active = true;
+    let lastNetwork: string | undefined;
+    let checking = false;
+    async function refresh() {
+      if (checking) return;
+      checking = true;
+      try {
+        const current = await walletNetwork().catch(() => 'unknown' as const);
+        if (!active || current === lastNetwork) return;
+        useWalletStore.getState().setNetwork(current);
+        await requireVaultNetwork();
+        if (!active) return;
+        lastNetwork = current;
+        setNotice('');
+      } catch (error) {
+        lastNetwork = undefined;
+        if (active) setNotice(error instanceof Error ? error.message : 'Network unavailable');
+      } finally {
+        checking = false;
+      }
+    }
+    void refresh();
+    const timer = setInterval(refresh, 3000);
+    window.addEventListener('focus', refresh);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [publicKey]);
+
   if (publicKey) {
     return (
       <>
+        {(notice || network !== REQUIRED_NETWORK) && (
+          <p role="alert" className="text-xs text-amber-300">
+            {notice || `Switch Freighter to Stellar ${REQUIRED_NETWORK}.`}
+          </p>
+        )}
         <div className="flex items-center gap-3 bg-slate-900/80 border border-emerald-500/30 rounded-full px-4 py-1.5 shadow-glow-emerald backdrop-blur-md" aria-label={`Connected wallet on ${network} network`}>
           <div className="flex items-center gap-2">
             <span className="relative flex h-2.5 w-2.5" aria-hidden="true">

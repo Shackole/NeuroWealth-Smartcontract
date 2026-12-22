@@ -67,3 +67,17 @@ This glossary establishes canonical definitions for key vault terms across user 
   - [frontend/src/components/WithdrawalModal.tsx](file:///C:/Users/HP/Downloads/NeuroWealth-Smartcontract/frontend/src/components/WithdrawalModal.tsx): Handles withdrawal submission flow and asynchronous transaction confirmation feedback.
   - [docs/WITHDRAWAL_LIFECYCLE.md](file:///C:/Users/HP/Downloads/NeuroWealth-Smartcontract/docs/WITHDRAWAL_LIFECYCLE.md#L1-L50): Detailed architecture guide clarifying synchronous contract redemption vs. off-chain queue infrastructure.
 
+
+### Wallet and vault network
+
+For local testing set `NEXT_PUBLIC_STELLAR_NETWORK=testnet`,
+`NEXT_PUBLIC_SOROBAN_NETWORK_PASSPHRASE="Test SDF Network ; September 2015"`,
+`NEXT_PUBLIC_SOROBAN_RPC_URL=https://soroban-testnet.stellar.org` and
+`NEXT_PUBLIC_VAULT_CONTRACT_ID` to your testnet deployment. Use a test wallet
+and test assets only. Restart the frontend after changing public configuration.
+
+The wallet prompt names the required network. Switch Freighter back to that
+network and focus the page to refresh the deployment check. If verification
+still fails, check that the RPC reports the configured passphrase and can
+resolve the configured contract instance. A matching wallet name alone cannot
+authorize a transaction. The dashboard preview uses simulated transactions.

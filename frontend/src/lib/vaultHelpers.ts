@@ -11,7 +11,6 @@
 import {
   rpc as SorobanRpc,
   TransactionBuilder,
-  Networks,
   Contract,
   Address,
   nativeToScVal,
@@ -23,16 +22,10 @@ import { signWithFreighter } from '@/lib/freighter';
 import type { Strategy } from '@/lib/depositSchema';
 import { getVaultErrorPresentation } from '@/lib/vaultErrors';
 
+import { getServer, NETWORK_PASSPHRASE, VAULT_CONTRACT_ID, requireVaultNetwork } from './vaultNetwork';
+
 export const DECIMAL_PLACES = 7;
 export const STROOP = 10 ** DECIMAL_PLACES; // 1 USDC in raw units
-
-const RPC_URL =
-  process.env.NEXT_PUBLIC_SOROBAN_RPC_URL || 'https://soroban-testnet.stellar.org';
-const NETWORK_PASSPHRASE =
-  process.env.NEXT_PUBLIC_SOROBAN_NETWORK_PASSPHRASE || Networks.TESTNET;
-const VAULT_CONTRACT_ID =
-  process.env.NEXT_PUBLIC_VAULT_CONTRACT_ID ||
-  'CDLZFC3SYJYD7M6LJEFAPCHRLHAFKP6WYTHRF3EGO5CYD3EP4GZGM37T';
 
 /** Build an explorer link for the same network used to submit vault transactions. */
 export function explorerUrl(txHash: string): string | undefined {
@@ -60,12 +53,6 @@ export function strategyToSymbol(strategy: Strategy): string {
 
 // ─── Soroban RPC server ───────────────────────────────────────────────────────
 
-function getServer() {
-  return new SorobanRpc.Server(RPC_URL, {
-    allowHttp: RPC_URL.startsWith('http://'),
-  });
-}
-
 function getContract() {
   return new Contract(VAULT_CONTRACT_ID);
 }
@@ -90,6 +77,7 @@ export async function fetchUsdcWalletBalance(publicKey: string): Promise<number>
 
   try {
     const server = getServer();
+    await requireVaultNetwork();
     const account = await server.getAccount(publicKey);
 
     const usdcContract = new Contract(usdcTokenId);
@@ -122,6 +110,7 @@ export async function fetchUsdcWalletBalance(publicKey: string): Promise<number>
 export async function getVaultBalance(publicKey: string): Promise<number> {
   try {
     const server = getServer();
+    await requireVaultNetwork();
     const account = await server.getAccount(publicKey);
     const contract = getContract();
 
@@ -160,6 +149,7 @@ export async function previewDepositToShares(
   const contract = getContract();
   const rawAmount = toRawUnits(amountUsdc);
 
+  await requireVaultNetwork();
   const account = await server.getAccount(publicKey);
   const tx = new TransactionBuilder(account, {
     fee: '100',
@@ -190,6 +180,7 @@ export async function previewDepositToShares(
 /** Simulate preview_withdraw against Soroban and return shares to be burned. */
 export async function previewWithdrawShares(publicKey: string, amountUsdc: number): Promise<number> {
   const server = getServer();
+  await requireVaultNetwork();
   const account = await server.getAccount(publicKey);
   const tx = new TransactionBuilder(account, {
     fee: '100',
@@ -221,6 +212,7 @@ async function buildAndSignTx(
   operation: ReturnType<Contract['call']>,
 ): Promise<string> {
   const server = getServer();
+  await requireVaultNetwork();
   const account = await server.getAccount(publicKey);
 
   const tx = new TransactionBuilder(account, {
@@ -258,6 +250,7 @@ async function submitAndConfirm(signedXdr: string): Promise<string> {
   const { Transaction } = await import('@stellar/stellar-sdk');
   const tx = new Transaction(signedXdr, NETWORK_PASSPHRASE);
 
+  await requireVaultNetwork();
   const sendResp = await server.sendTransaction(tx);
 
   if (sendResp.status === 'ERROR') {
