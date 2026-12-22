@@ -46,7 +46,6 @@ export const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
   const [txHash, setTxHash] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string>('');
 
-  if (!isOpen) return null;
 
   const numAmount = isWithdrawAll ? balance : parseFloat(amount) || 0;
 
@@ -110,6 +109,8 @@ export const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
       setStep('error');
     }
   }, [userPublicKey, isWithdrawAll, numAmount, balance, onSuccess]);
+
+  if (!isOpen) return null;
 
   const handleClose = () => {
     setStep('input');

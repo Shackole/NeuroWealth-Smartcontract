@@ -68,7 +68,41 @@ export function useRealtimePortfolio(options: UseRealtimePortfolioOptions = {}) 
     setEvents(prev => [event, ...prev].slice(0, 100));
   }, []);
 
-  const connectWebSocket = useCallback(() => {
+  const startPolling = useCallback(() => {
+    if (pollRef.current) return;
+    const generation = contextGeneration.current;
+
+    console.log('[Realtime] Falling back to polling');
+    setState(prev => ({ ...prev, isConnected: true, connectionType: 'polling' }));
+
+    const fetchPortfolio = async () => {
+      try {
+        const params = new URLSearchParams();
+        if (contractId) params.set('contractId', contractId);
+        if (accountAddress) params.set('address', accountAddress);
+        params.set('network', network);
+
+        const response = await fetch(`/api/portfolio?${params.toString()}`);
+        if (!response.ok) throw new Error('Failed to fetch portfolio');
+
+        const data = await response.json();
+        if (generation !== contextGeneration.current) return;
+        setState(prev => ({
+          ...prev,
+          balance: data.balance || prev.balance,
+          yieldAccrual: data.yield || prev.yieldAccrual,
+          lastUpdate: Date.now(),
+        }));
+      } catch (error) {
+        console.error('[Realtime] Polling error:', error);
+      }
+    };
+
+    fetchPortfolio();
+    pollRef.current = setInterval(fetchPortfolio, pollIntervalMs);
+  }, [contractId, accountAddress, network, pollIntervalMs]);
+
+  const connectWebSocket = useCallback(function connectWebSocket() {
     if (wsRef.current?.readyState === WebSocket.OPEN) return;
     const generation = contextGeneration.current;
 
@@ -136,41 +170,7 @@ export function useRealtimePortfolio(options: UseRealtimePortfolioOptions = {}) 
       console.error('[Realtime] Failed to connect WebSocket:', error);
       startPolling();
     }
-  }, [wsUrl, contractId, accountAddress, network, addEvent]);
-
-  const startPolling = useCallback(() => {
-    if (pollRef.current) return;
-    const generation = contextGeneration.current;
-
-    console.log('[Realtime] Falling back to polling');
-    setState(prev => ({ ...prev, isConnected: true, connectionType: 'polling' }));
-
-    const fetchPortfolio = async () => {
-      try {
-        const params = new URLSearchParams();
-        if (contractId) params.set('contractId', contractId);
-        if (accountAddress) params.set('address', accountAddress);
-        params.set('network', network);
-
-        const response = await fetch(`/api/portfolio?${params.toString()}`);
-        if (!response.ok) throw new Error('Failed to fetch portfolio');
-
-        const data = await response.json();
-        if (generation !== contextGeneration.current) return;
-        setState(prev => ({
-          ...prev,
-          balance: data.balance || prev.balance,
-          yieldAccrual: data.yield || prev.yieldAccrual,
-          lastUpdate: Date.now(),
-        }));
-      } catch (error) {
-        console.error('[Realtime] Polling error:', error);
-      }
-    };
-
-    fetchPortfolio();
-    pollRef.current = setInterval(fetchPortfolio, pollIntervalMs);
-  }, [contractId, accountAddress, network, pollIntervalMs]);
+  }, [wsUrl, contractId, accountAddress, network, addEvent, startPolling]);
 
   const disconnect = useCallback(() => {
     contextGeneration.current += 1;

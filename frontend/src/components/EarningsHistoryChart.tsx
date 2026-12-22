@@ -295,12 +295,9 @@ function ChartInner({ publicKey }: ChartInnerProps) {
       ) : chartData.length === 0 ? (
         <EmptyState isConnected={true} />
       ) : (
-        <motion.div
+        <div
           key={range}
-          initial={reducedMotion ? false : { opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: reducedMotion ? 0 : 0.4, ease: 'easeOut' }}
-          className="h-72 w-full"
+          className="h-72 w-full motion-safe:animate-in motion-safe:fade-in"
           role="img"
           aria-label={`Cumulative earnings chart in USDC for range ${range} on ${network}`}
         >
@@ -359,7 +356,7 @@ function ChartInner({ publicKey }: ChartInnerProps) {
               />
             </AreaChart>
           </ResponsiveContainer>
-        </motion.div>
+        </div>
       )}
 
       {/* Accessible Data Table */}
