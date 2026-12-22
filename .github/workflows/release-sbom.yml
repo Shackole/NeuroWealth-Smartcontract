@@ -34,6 +34,7 @@ jobs:
           format: cyclonedx-json
           syft-version: 1.54.1
           output-file: ${{ runner.temp }}/sbom-source-${{ github.sha }}.cdx.json
+          artifact-name: sbom-source-${{ github.sha }}.cdx.json
           upload-artifact: false
           upload-release-assets: true
 
@@ -44,6 +45,7 @@ jobs:
           format: cyclonedx-json
           syft-version: 1.54.1
           output-file: ${{ runner.temp }}/sbom-agent-${{ github.sha }}.cdx.json
+          artifact-name: sbom-agent-${{ github.sha }}.cdx.json
           upload-artifact: false
           upload-release-assets: true
 
@@ -54,6 +56,7 @@ jobs:
           format: cyclonedx-json
           syft-version: 1.54.1
           output-file: ${{ runner.temp }}/sbom-monitoring-${{ github.sha }}.cdx.json
+          artifact-name: sbom-monitoring-${{ github.sha }}.cdx.json
           upload-artifact: false
           upload-release-assets: true
 
