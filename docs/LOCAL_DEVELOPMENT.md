@@ -4,10 +4,13 @@ This guide starts the repository services that can run locally. It does not
 provision production accounts or deploy contracts. Use Stellar testnet/devnet
 and disposable credentials for development.
 
+For the smallest startup paths, caller-to-endpoint map, and port troubleshooting,
+see the [local ports and service dependencies](LOCAL_SERVICE_MAP.md).
+
 ## Prerequisites
 
 - Git
-- Node.js 20 or later and npm 10 or later
+- Node.js 20.9 or later and npm 10 or later
 - Docker Engine and Docker Compose v2 for local PostgreSQL and Redis
 - Rust stable with `wasm32-unknown-unknown` and the Stellar CLI version pinned
   in [`.stellar-version`](../.stellar-version) for contract builds
@@ -54,7 +57,7 @@ Use separate terminals:
 
 ```bash
 cd agent
-npm run start:dev
+DOTENV_CONFIG_PATH=.env.local npm run start:dev
 ```
 
 ```bash
@@ -85,8 +88,8 @@ durable custody.
 
 Monitoring can be started separately with
 `docker compose -f infra/docker-compose.monitoring.yml up -d`; configure its
-Grafana admin password and the agent scrape host before exposing it beyond
-localhost.
+Grafana admin password and verify the [Prometheus scrape target](../infra/prometheus.yml)
+before exposing it beyond localhost.
 
 ## Build and stop
 
@@ -117,7 +120,8 @@ the local volume contents can be discarded.
 | PostgreSQL | 5432 |
 | Redis | 6379 |
 | RedisInsight | 8001 |
-| Agent metrics | 9100 |
+| Agent Prometheus metrics | 3001 (`/metrics`) |
+| Optional agent JSON metrics server | 9100 (separate launcher) |
 
 For environment names, defaults, and secret handling, see
 [`ENVIRONMENT_VARIABLES.md`](ENVIRONMENT_VARIABLES.md).
