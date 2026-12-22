@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compare activity · NeuroWealth</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin:0; background:#080e1b; color:#eff5ff; font:1rem/1.55 system-ui,sans-serif }
+  main { max-width:62rem; margin:auto; padding:clamp(1rem,4vw,3rem) }
+  small,dt,summary { color:#a7f3d0 }
+  small { letter-spacing:.14em; font-weight:bold }
+  h1,h2,p { margin:.4rem 0 1rem }
+  fieldset { border:0; padding:0; margin:0; min-width:0 }
+  legend,p { color:#c3cfe2 }
+  label,article { background:#121e31; border:1px solid #354663; border-radius:1rem; padding:1rem }
+  label { display:flex; gap:1rem; align-items:center; margin:.6rem 0; cursor:pointer }
+  label:has(:checked) { border-color:#6ee7b7; background:#102e32 }
+  label:focus-within,button:focus-visible,summary:focus-visible { outline:3px solid #fde68a; outline-offset:3px }
+  input { accent-color:#6ee7b7; width:1.25rem; height:1.25rem; flex:none }
+  span { overflow-wrap:anywhere }
+  button { font:inherit; color:inherit; background:#233653; border:0; border-radius:.6rem; padding:.65rem 1rem; cursor:pointer }
+  #cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; margin:1rem 0 }
+  dt { margin-top:.8rem; font-size:.9rem }
+  dd { margin:0; overflow-wrap:anywhere }
+  dd:last-child { font-family:monospace; font-size:1rem }
+  details { margin-top:2rem }
+  summary { cursor:pointer }
+  @media(max-width:42rem) { #cards { grid-template-columns:minmax(0,1fr) } }
+</style>
+<main>
+  <small>NEUROWEALTH / ACTIVITY</small>
+  <h1>Compare activity</h1>
+  <fieldset>
+    <legend>Choose two records · 14 May 2026 · UTC · Sample data</legend>
+    <div id="rows"></div>
+  </fieldset>
+  <p role="status" id="notice"></p>
+  <button id="reset" type="button">Clear selection</button>
+  <section id="cards" aria-label="Selected activity details"></section>
+  <details>
+    <summary>Design notes and usability check</summary>
+    <p>Tab to a checkbox and press Space to toggle it. The full row is its label.
+    Results appear after the second selection without moving focus. Deselect
+    one to replace it. Enter or Space on Clear returns focus to the first row.</p>
+    <p>At 320px, select W-41 and W-42 using only the keyboard. Which 25 USDC
+    withdrawal is pending? Check that W-42 at 09:17:08 has a hash ending
+    in 8b42. Read its full hash without scrolling sideways. Replace W-41
+    with D-43 and verify the asset changes to EURC. Clear and listen for
+    the selection count.</p>
+  </details>
+</main>
+<script>
+  // Synthetic TransactionRecord fields. Selection uses stable IDs across equal amounts.
+  const records = [
+    { id:'W-41', type:'withdrawal', amount:25, asset:'USDC', timestamp:'2026-05-14T09:12:03Z', status:'confirmed', txHash:'a412'.repeat(15)+'1a41' },
+    { id:'W-42', type:'withdrawal', amount:25, asset:'USDC', timestamp:'2026-05-14T09:17:08Z', status:'pending', txHash:'a412'.repeat(15)+'8b42' },
+    { id:'D-43', type:'deposit', amount:25, asset:'EURC', timestamp:'2026-05-14T10:03:15Z', status:'failed', txHash:'7fc9'.repeat(15)+'2c43' }
+  ];
+  const rows = document.querySelector('#rows');
+  const cards = document.querySelector('#cards');
+  const notice = document.querySelector('#notice');
+  const inputs = records.map(record => {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.value = record.id;
+    const description = document.createElement('span');
+    description.textContent = record.id + ' · ' + record.type + ' · ' + record.amount +
+      ' ' + record.asset + ' · ' + record.timestamp.slice(11,19) + ' UTC · ' +
+      record.status + ' · hash ending ' + record.txHash.slice(-4);
+    label.append(input, description);
+    rows.append(label);
+    return input;
+  });
+
+  function render() {
+    const selected = inputs.filter(input => input.checked).map(input => input.value);
+    const ready = selected.length === 2;
+    for (const input of inputs) input.disabled = ready && !input.checked;
+    notice.textContent = selected.length + ' of 2 selected. ' + (ready
+      ? 'Comparing ' + selected.join(' and ') + ' below. Uncheck one to change records.'
+      : 'Choose ' + (2 - selected.length) + ' more.');
+    cards.replaceChildren();
+    if (!ready) return;
+    for (const record of records.filter(item => selected.includes(item.id))) {
+      const card = document.createElement('article');
+      const heading = document.createElement('h2');
+      heading.id = 'record-' + record.id;
+      heading.textContent = record.id + ' · ' + record.type;
+      card.setAttribute('aria-labelledby', heading.id);
+      const list = document.createElement('dl');
+      for (const [key, value] of [
+        ['Amount', record.amount], ['Asset', record.asset],
+        ['Time (UTC)', record.timestamp.replace('T',' ').slice(0,19)],
+        ['Settlement status', record.status], ['Transaction hash', record.txHash]
+      ]) {
+        const term = document.createElement('dt');
+        const detail = document.createElement('dd');
+        term.textContent = key;
+        detail.textContent = value;
+        list.append(term, detail);
+      }
+      card.append(heading, list);
+      cards.append(card);
+    }
+  }
+  rows.addEventListener('change', render);
+  document.querySelector('#reset').addEventListener('click', () => {
+    for (const input of inputs) input.checked = false;
+    render();
+    inputs[0].focus();
+  });
+  render();
+</script>
+</html>
