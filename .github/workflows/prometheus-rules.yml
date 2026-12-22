@@ -19,3 +19,12 @@ jobs:
           docker run --rm -v "$PWD/infra:/infra:ro" -w /infra \
             --entrypoint /bin/promtool prom/prometheus:v2.51.0 \
             test rules tests/neurowealth_alerts.test.yml
+      - name: Check repository runbooks and Markdown headings offline
+        run: |
+          work="$(mktemp -d)"
+          cp scripts/runbooks/*.mjs "$work/"
+          npm install --prefix "$work" --ignore-scripts --no-audit --no-fund \
+            js-yaml@4.1.1 github-slugger@2.0.0 mdast-util-from-markdown@2.0.2 \
+            mdast-util-to-string@4.0.0 unist-util-visit@5.0.0
+          node "$work/fixtures.mjs"
+          node "$work/check.mjs" infra/rules/neurowealth_alerts.yml
