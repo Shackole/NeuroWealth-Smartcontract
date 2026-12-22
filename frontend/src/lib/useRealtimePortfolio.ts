@@ -69,7 +69,6 @@ export function useRealtimePortfolio(options: UseRealtimePortfolioOptions = {}) 
   }, []);
 
   const connectWebSocket = useCallback(() => {
-    if (!accountAddress || network === 'unknown') return;
     if (wsRef.current?.readyState === WebSocket.OPEN) return;
     const generation = contextGeneration.current;
 
@@ -210,9 +209,9 @@ export function useRealtimePortfolio(options: UseRealtimePortfolioOptions = {}) 
       connectionType: 'disconnected',
     });
     setEvents([]);
-    connectWebSocket();
+    if (accountAddress && network !== 'unknown') connectWebSocket();
     return disconnect;
-  }, [connectWebSocket, disconnect, portfolioContext]);
+  }, [accountAddress, network, connectWebSocket, disconnect, portfolioContext]);
 
   return {
     ...(isContextCurrent ? state : {
@@ -224,6 +223,6 @@ export function useRealtimePortfolio(options: UseRealtimePortfolioOptions = {}) 
     }),
     events: isContextCurrent ? events : [],
     disconnect,
-    reconnect: connectWebSocket,
+    reconnect: () => { if (accountAddress && network !== 'unknown') connectWebSocket(); },
   };
 }
