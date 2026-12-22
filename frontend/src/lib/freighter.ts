@@ -22,7 +22,7 @@ export async function isFreighterInstalled(): Promise<boolean> {
       }
       return true;
     }
-    return await checkFreighterConnected();
+    return (await checkFreighterConnected()).isConnected;
   } catch (err) {
     return false;
   }
@@ -74,16 +74,16 @@ export async function connectFreighterWallet(
       const f = (window as any).freighter;
       if (typeof f.getPublicKey === 'function') {
         const key = await f.getPublicKey();
-        if (key) return key;
+        if (key) return typeof key === 'string' ? key : key.address || null;
       }
       if (typeof f.requestAccess === 'function') {
         const key = await f.requestAccess();
-        if (key) return key;
+        if (key) return typeof key === 'string' ? key : key.address || null;
       }
     }
 
-    const key = await requestFreighterAccess();
-    return key || null;
+    const { address, error } = await requestFreighterAccess();
+    return error ? null : address || null;
   } catch (err: any) {
     console.error('Failed to connect Freighter wallet:', err);
     return null;

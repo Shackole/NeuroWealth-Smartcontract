@@ -1,6 +1,7 @@
 'use client';
 
 import useSWR from 'swr';
+import { useWalletStore } from './walletStore';
 import { fetchVaultState, VaultState } from './stellar';
 import {
   getEarningsSummary,
@@ -21,15 +22,7 @@ export interface PortfolioData {
 
 const REFRESH_INTERVAL_MS = 30_000; // 30 seconds
 
-/**
- * Fetcher used by SWR. The key is `['portfolio', publicKey]`.
- * Returns null when publicKey is absent so SWR suspends silently.
- */
-async function fetchPortfolio(
-  _key: string,
-  _network: string,
-  publicKey: string
-): Promise<PortfolioData> {
+async function fetchPortfolio(publicKey: string): Promise<PortfolioData> {
   const [vaultState, earnings, chartData, transactions] = await Promise.all([
     fetchVaultState(publicKey),
     getEarningsSummary(publicKey),
@@ -54,9 +47,11 @@ const EMPTY_DATA: PortfolioData = {
  * - Exposes `isLoading`, `error`, and a `refresh` function.
  */
 export function usePortfolio(publicKey: string | null, network = 'unknown') {
+  // Reconnecting to the same address must not reuse an earlier in-flight request.
+  const revision = useWalletStore((state) => state.revision);
   const { data, error, isLoading, mutate } = useSWR<PortfolioData>(
-    publicKey ? ['portfolio', network, publicKey] : null,
-    ([_key, activeNetwork, pk]: [string, string, string]) => fetchPortfolio(_key, activeNetwork, pk),
+    publicKey && network !== 'unknown' ? ['portfolio', network, publicKey, revision] : null,
+    () => fetchPortfolio(publicKey!),
     {
       refreshInterval: REFRESH_INTERVAL_MS,
       revalidateOnFocus: true,

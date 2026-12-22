@@ -69,6 +69,7 @@ export function useRealtimePortfolio(options: UseRealtimePortfolioOptions = {}) 
   }, []);
 
   const connectWebSocket = useCallback(() => {
+    if (!accountAddress || network === 'unknown') return;
     if (wsRef.current?.readyState === WebSocket.OPEN) return;
     const generation = contextGeneration.current;
 

@@ -1,6 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect } from 'react';
+import { WatchWalletChanges } from '@stellar/freighter-api';
+import { Networks } from '@stellar/stellar-sdk';
+import { useWalletStore } from '@/lib/walletStore';
 import { Bot, Sparkles, BarChart3 } from 'lucide-react';
 import { WalletConnect } from './WalletConnect';
 import { LanguageSwitcher } from './LanguageSwitcher';
@@ -16,7 +19,28 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({ publicKey, onConnect, onDisconnect }) => {
   const locale = useLocale();
-  const [connectedKey, setConnectedKey] = useState<string | null>(null);
+  const connectedKey = useWalletStore((state) => state.publicKey);
+  const setConnectedKey = useWalletStore((state) => state.setPublicKey);
+
+  useEffect(() => {
+    if (publicKey !== undefined || !connectedKey) return;
+    const watcher = new WatchWalletChanges();
+    let active = true;
+    watcher.watch(({ address, networkPassphrase, error }) => {
+      if (!active || useWalletStore.getState().publicKey !== connectedKey) return;
+      if (error || !address) {
+        setConnectedKey(null);
+        return;
+      }
+      const network = networkPassphrase === Networks.TESTNET ? 'testnet'
+        : networkPassphrase === Networks.PUBLIC ? 'mainnet' : 'unknown';
+      setConnectedKey(address, network);
+    });
+    return () => {
+      active = false;
+      watcher.stop();
+    };
+  }, [publicKey, connectedKey, setConnectedKey]);
   const connection = useFreighterConnection();
 
   return (
