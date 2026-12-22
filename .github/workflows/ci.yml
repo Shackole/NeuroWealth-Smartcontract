@@ -357,11 +357,9 @@ jobs:
           command: check
           # The vault workspace manifest drives the dependency graph.
           manifest-path: ./neurowealth-vault/Cargo.toml
-          # Policy lives in deny.toml at the repo root.
-          command-arguments: "--config deny.toml"
-          # Respect the [graph] settings in deny.toml instead of forcing
-          # --all-features (the action's default).
-          arguments: ""
+          # --config is global and must precede check. Replacing the action's
+          # default arguments also leaves feature selection to deny.toml.
+          arguments: "--config deny.toml"
 
       - name: Open or update advisory tracking issue
         # Only scheduled runs manage the tracking issue: a per-PR failure is
@@ -374,9 +372,9 @@ jobs:
             const title = 'Scheduled cargo-deny audit is failing (dependency advisory drift)';
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
             const body = [
-              'The weekly scheduled `cargo deny check` run failed, meaning a new',
-              'RustSec advisory (or license/ban/source violation) now applies to the',
-              'pinned dependency graph even though no PR has touched it.',
+              'The weekly scheduled `cargo deny check` run failed. Inspect the log for CLI errors,',
+              'RustSec advisories or license/ban/source violations affecting the',
+              'pinned dependency graph.',
               '',
               `- Failing run: ${runUrl}`,
               '- Policy: `deny.toml` (workspace: `neurowealth-vault/Cargo.toml`)',
@@ -514,6 +512,7 @@ jobs:
               - 'scripts/update_wasm_baseline.py'
               - 'docs/UPGRADE_MIGRATION.md'
             rust_audit:
+              - '.github/workflows/ci.yml'
               - 'neurowealth-vault/**'
               - 'contracts'
               - 'rust-toolchain*'
