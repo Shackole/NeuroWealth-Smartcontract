@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shared screen · NeuroWealth</title>
+<style>
+body{background:#081120;color:#eff6ff;font:1rem/1.6 system-ui;margin:6vh auto;padding:1rem;max-width:42rem}
+section,details{background:#101e34;border:1px solid #30445d;border-radius:18px;padding:1.4rem;margin:1rem 0}
+button,a{display:inline-block;color:#64efc7;padding:.7rem;font:inherit;cursor:pointer}
+button{border:none;border-radius:10px;background:#64efc7;color:#081120;font-weight:700}
+:focus-visible{outline:3px solid orange;outline-offset:4px}
+strong{font:700 1.8rem monospace}p,details{color:#c1cee1}
+</style>
+<main>
+<nav><a href="#portfolio">Portfolio</a><a href="#history">Performance</a></nav>
+<h1 id="portfolio">Total portfolio value</h1>
+<button id="toggle" aria-describedby="state"></button>
+<span id="state" role="status"></span>
+<section aria-label="Balance" id="balance"></section>
+<section id="history"><h2>Weekly performance</h2><div id="plot"></div></section>
+<details><summary>Design notes and usability check</summary>
+<p>Lift one privacy flag above BalanceCard and all dashboard widgets. Start hidden on refresh. Replace share and asset totals, USD equivalents, exchange rates, earnings, allocations and activity amounts with the same fixed text, including zero and disconnected states. Keep asset links, Deposit, Withdraw and navigation available.</p>
+<p>Remove plotted geometry, amount axes, legend values, percentages, hover and focus tooltips and accessible data summaries while hidden. Keep dates. Clear any open tooltip on hide. Never blur or retain amounts in hidden markup.</p>
+<p>Tab to the control. Use Enter or Space twice. Confirm focus stays put and the state announcement changes. When visible, hover or focus a day for its amount. Hide again and check that only dates remain, no amount is read aloud and both navigation links work.</p></details>
+</main>
+<script>
+const get = id => document.getElementById(id)
+let hidden = true
+function render(){
+  get('toggle').textContent = (hidden?'Reveal':'Hide')+' all dashboard values'
+  get('state').textContent = hidden?'Values hidden':'Values visible'
+  const value = amount => hidden?'Hidden':amount
+  get('balance').innerHTML = '<strong>'+value('12,405.08')+'</strong> USDC<p>USD equivalent · '+value('$12,405.08')+'</p>Share rate · '+value('1.0420')
+  const plot = get('plot')
+  plot.replaceChildren()
+  for(const [day,total] of [['Mon',98],['Wed',6100],['Fri',12405.08]]){
+    const row = document.createElement('div')
+    row.textContent = day
+    if(!hidden){
+      row.tabIndex = 0
+      row.setAttribute('aria-label',day+' $'+total)
+      row.setAttribute('role','img')
+      const bar = document.createElement('meter')
+      bar.max = 13000
+      bar.value = total
+      row.append(' ',bar)
+      const tip = document.createElement('span')
+      row.append(tip)
+      row.onmouseenter = row.onfocus = () => tip.textContent = ' $'+total
+      row.onmouseleave = row.onblur = () => tip.textContent = ''
+    }
+    plot.append(row)
+  }
+}
+get('toggle').onclick = () => { hidden = !hidden; render() }
+render()
+</script>
+</html>
