@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { SWRConfig } from 'swr';
 import { fetchVaultState } from '../stellar';
 import { getEarningsSummary, getPortfolioValueHistory, getRecentTransactions } from '../database';
+import { useWalletStore } from '../walletStore';
 import { usePortfolio } from '../usePortfolio';
 
 jest.mock('../stellar', () => ({ fetchVaultState: jest.fn() }));
@@ -38,5 +39,32 @@ describe('usePortfolio account and network isolation', () => {
       await waitFor(() => expect(result.current.data.vaultState.balance).toBe(7));
     });
     expect(fetchVaultState).toHaveBeenCalledWith('GACCOUNTTWO');
+  });
+
+  it('discards the first request when the same wallet reconnects', async () => {
+    const wallet = useWalletStore.getState();
+    wallet.setPublicKey('GACCOUNTONE', 'testnet');
+    let finish!: (value: { balance: number }) => void;
+    const delayed = new Promise<{ balance: number }>((resolve) => { finish = resolve; });
+    (fetchVaultState as jest.Mock).mockReturnValueOnce(delayed).mockResolvedValueOnce({ balance: 7 });
+    (getEarningsSummary as jest.Mock).mockResolvedValue({ today: 0, week: 0, month: 0 });
+    (getPortfolioValueHistory as jest.Mock).mockResolvedValue([]);
+    (getRecentTransactions as jest.Mock).mockResolvedValue([]);
+
+    const { result } = renderHook(() => {
+      const { publicKey, network } = useWalletStore();
+      return usePortfolio(publicKey, network);
+    });
+    act(() => wallet.disconnect());
+    expect(result.current.data.transactions).toEqual([]);
+    expect(result.current.data.vaultState.balance).toBe(0);
+    act(() => wallet.setPublicKey('GACCOUNTONE', 'testnet'));
+    await waitFor(() => expect(result.current.data.vaultState.balance).toBe(7));
+    await act(async () => {
+      finish({ balance: 100 });
+      await delayed;
+    });
+    expect(result.current.data.vaultState.balance).toBe(7);
+    act(() => wallet.disconnect());
   });
 });
