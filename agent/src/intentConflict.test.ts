@@ -1,3 +1,4 @@
+// Focused validation from repository root: cd agent && npx tsx --test src/intentConflict.test.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildConfirmation, parseIntent, parseIntentWithRegex } from './intentParser';
