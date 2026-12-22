@@ -1,5 +1,7 @@
 # E2E Devnet Artifact Lifecycle
 
+[Jump to reading wallet failures in Playwright](#reading-wallet-failures-in-playwright)
+
 This document explains what `scripts/e2e-devnet.sh` generates, which outputs
 are safe to delete, and how to restore from uploaded CI artifacts.
 
@@ -139,3 +141,50 @@ testnet reset, run:
 ```
 
 The script will generate and fund new keypairs automatically.
+
+## Reading wallet failures in Playwright
+
+For the [mock Freighter journey](../frontend/e2e/user-journey.spec.ts),
+start with the configuration used by the failed run. Browser artifacts
+live separately from `scripts/e2e-artifacts/`. Paths below are relative
+to the directory containing each config for a default run.
+
+| Question | [Root config](../playwright.config.ts) | [Frontend config](../frontend/playwright.config.ts) |
+| --- | --- | --- |
+| Which assertion and attempt failed? | List output and `playwright-report/index.html` | List output, `accessibility-reports/html/index.html` and machine-readable `accessibility-reports/playwright-results.json` |
+| What happened before the failure? | `test-results/<attempt>/trace.zip` | Same, retained on failure |
+| What was visible at failure? | `test-results/<attempt>/*.png` | Same, screenshots only on failure |
+| Did a modal flash or disappear? | Failure video under `test-results/<attempt>/` | No video configured |
+
+### Inspect an existing local fixture trace
+
+From the repository root with Playwright installed, open the root report.
+Select **connect Freighter wallet** and the failed attempt, even if a
+retry passed. Open its trace attachment or locate the matching ZIP below.
+
+```bash
+npx playwright show-report playwright-report
+# After closing the report server with Ctrl+C
+find test-results -name trace.zip -print
+# Replace the example directory with the failed attempt from the listing
+npx playwright show-trace 'test-results/example-attempt/trace.zip'
+```
+
+For a frontend run, first change into `frontend/` and use
+`npx playwright show-report accessibility-reports/html` instead.
+A passing attempt may have no trace. Check the run directory and retry
+number before concluding an artifact is missing.
+
+Compare the DOM snapshots around the `connect-wallet-button` click.
+If the click never landed, check the screenshot for an overlay and
+the trace for locator timeouts. If it landed, look for
+`connected-wallet-info` and the shortened address from the
+[Freighter fixture](../frontend/e2e/helpers/mockFreighter.ts).
+If those appeared but the balance stayed at zero, inspect subsequent
+network responses and console errors before blaming wallet connection.
+
+Share a cropped screenshot or sanitized error excerpt with the test name,
+attempt and failed step. Remove wallet identifiers, balances, transaction
+data, cookies, authorization headers, tokens, private keys, seed phrases
+and sensitive URLs or payloads. Keep raw traces, videos and report bundles
+private. Redacting a screenshot leaves embedded DOM and network data intact.
