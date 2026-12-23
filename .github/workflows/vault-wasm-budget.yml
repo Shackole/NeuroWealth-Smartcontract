@@ -6,6 +6,7 @@ on:
       - 'neurowealth-vault/contracts/vault/**'
       - 'neurowealth-vault/share-math/**'
       - 'neurowealth-vault/Cargo.*'
+      - 'scripts/vault-sizes.py'
       - '.github/workflows/vault-wasm-budget.yml'
   workflow_dispatch:
 
@@ -29,6 +30,19 @@ jobs:
           workspaces: neurowealth-vault
       - name: Build release vault WASM
         run: cargo build --locked -p neurowealth-vault --target wasm32v1-none --release
+      - name: Measure release and optimized WASM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binaryen
+          raw=target/wasm32v1-none/release/neurowealth_vault.wasm
+          final="$RUNNER_TEMP/vault.optimized.wasm"
+          wasm-opt --strip-target-features "$raw" -o "$final"
+          python3 ../scripts/vault-sizes.py "$(git rev-parse HEAD)" "$raw" "$final" | tee vault-sizes.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vault-sizes-${{ github.sha }}
+          path: neurowealth-vault/vault-sizes.json
+          if-no-files-found: error
       - name: Record batch deposit budget
         shell: bash
         run: |
