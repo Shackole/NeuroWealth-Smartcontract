@@ -80,7 +80,9 @@ jobs:
         env:
           STAGING_DEPLOYER_SECRET_KEY: ${{ secrets.STAGING_DEPLOYER_SECRET_KEY }}
           STAGING_CONTRACTS_FILE: ${{ runner.temp }}/staging-contracts.env
-        run: ./scripts/deploy-staging.sh
+        run: |
+          ./scripts/deploy-staging.sh
+          cp neurowealth-vault/target/wasm32-unknown-unknown/release/neurowealth_vault.wasm "$RUNNER_TEMP/"
 
       - name: Upload staging contract configuration
         uses: actions/upload-artifact@v7
@@ -89,6 +91,7 @@ jobs:
           path: |
             ${{ runner.temp }}/staging-contracts.env
             ${{ runner.temp }}/staging-contracts.env.manifest.json
+            ${{ runner.temp }}/neurowealth_vault.wasm
           retention-days: 30
 
   deploy-services:
@@ -105,6 +108,12 @@ jobs:
         with:
           name: staging-contracts
           path: ${{ runner.temp }}/staging
+
+      - name: Verify downloaded vault before promoting services
+        run: |
+          bash scripts/verify-deployment.sh \
+            --manifest "$RUNNER_TEMP/staging/staging-contracts.env.manifest.json" \
+            --environment staging --wasm "$RUNNER_TEMP/staging/neurowealth_vault.wasm"
 
       - uses: actions/setup-node@v7
         with:
