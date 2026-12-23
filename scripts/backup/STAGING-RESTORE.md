@@ -37,3 +37,4 @@ The separate counts artifact maps each table to [snapshot, restored].
 Zero means empty. A null on either side or any difference fails the drill.
 The Restore count fixtures workflow reproduces this on disposable PostgreSQL
 with one synthetic user, a deleted row and a dropped empty audit_logs table.
+Use PostgreSQL 16 client tools to produce dumps for the version 16 drill.
