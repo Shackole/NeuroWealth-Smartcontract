@@ -185,8 +185,8 @@ jobs:
         run: |
           npm install --no-save --legacy-peer-deps vitest@3.2.6 @vitest/coverage-v8@3.2.6 \
             @vitejs/plugin-react@4 jsdom@26 @testing-library/react@16 @testing-library/dom@10 \
-            @testing-library/user-event@14 @testing-library/jest-dom@6
-          npx vitest run --coverage
+            @testing-library/user-event@14 @testing-library/jest-dom@6 msw@2 swr@2 zustand@5
+          npx vitest run --exclude "e2e/**" --coverage.enabled --coverage.reportOnFailure
 
       - name: Report changed-line coverage
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
