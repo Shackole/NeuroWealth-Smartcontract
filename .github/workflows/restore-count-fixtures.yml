@@ -1,0 +1,51 @@
+name: Restore count fixtures
+on:
+  pull_request:
+    paths:
+      - 'scripts/backup/**'
+      - '.github/workflows/db-staging-restore.yml'
+      - '.github/workflows/restore-count-fixtures.yml'
+permissions:
+  contents: read
+jobs:
+  counts:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres@localhost/postgres
+      RESTORED: postgres://postgres@localhost/restore_db
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare an isolated restore, a deleted row and a dropped empty table
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE DATABASE restore_db;
+          CREATE TABLE users (id int);
+          CREATE TABLE transactions (id int);
+          CREATE TABLE audit_logs (id int);
+          CREATE TABLE rebalances (id int);
+          CREATE TABLE apy_snapshots (id int);
+          INSERT INTO users VALUES (1);
+          SQL
+          dump="$RUNNER_TEMP/example.dump"
+          bash scripts/backup/snapshot-staging.sh "$dump"
+          pg_restore --exit-on-error --dbname="$RESTORED" "$dump"
+          compare_counts() {
+            psql "$RESTORED" -XqAtw -v ON_ERROR_STOP=1 -f scripts/backup/critical-counts.sql > restored.json || return 1
+            python3 scripts/backup/compare-counts.py "$dump.counts.json" restored.json > report.json
+          }
+          compare_counts
+          jq -e '.users == [1,1] and .audit_logs == [0,0]' report.json
+          psql "$RESTORED" -c 'DELETE FROM users'
+          if compare_counts; then exit 1; fi
+          jq -e '.users == [1,0]' report.json
+          psql "$RESTORED" -c 'INSERT INTO users VALUES (1); DROP TABLE audit_logs'
+          if compare_counts; then exit 1; fi
+          jq -e '.audit_logs == [0,null]' report.json

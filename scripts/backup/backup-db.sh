@@ -56,13 +56,21 @@ trap cleanup EXIT
 # Step 1: pg_dump
 # ---------------------------------------------------------------------------
 log "Starting pg_dump → ${BACKUP_PATH}"
-pg_dump \
-  --no-password \
-  --format=custom \
-  --compress=9 \
-  ${PGDUMP_EXTRA_OPTS:-} \
-  "${DATABASE_URL}" \
-  --file="${BACKUP_PATH}"
+if [[ "$S3_PREFIX" == staging-sanitized/* ]]; then
+  if [[ -n "${PGDUMP_EXTRA_OPTS:-}" ]]; then
+    echo "Sanitized staging snapshots require a full dump" >&2
+    exit 2
+  fi
+  bash "$(dirname "$0")/snapshot-staging.sh" "$BACKUP_PATH"
+else
+  pg_dump \
+    --no-password \
+    --format=custom \
+    --compress=9 \
+    ${PGDUMP_EXTRA_OPTS:-} \
+    "${DATABASE_URL}" \
+    --file="${BACKUP_PATH}"
+fi
 log "pg_dump complete. Size: $(du -sh "${BACKUP_PATH}" | cut -f1)"
 
 # ---------------------------------------------------------------------------
@@ -87,6 +95,9 @@ rm -f "${BACKUP_PATH}"
 S3_KEY="${S3_PREFIX}${ENCRYPTED_FILENAME}"
 S3_URI="s3://${BACKUP_S3_BUCKET}/${S3_KEY}"
 
+if [[ "$S3_PREFIX" == staging-sanitized/* ]]; then
+  aws s3 cp --region "$AWS_REGION" "$BACKUP_PATH.counts.json" "$S3_URI.counts.json"
+fi
 log "Uploading to ${S3_URI}"
 aws s3 cp \
   --region "${AWS_REGION}" \
