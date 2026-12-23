@@ -1,0 +1,3 @@
+<bom xmlns="http://cyclonedx.org/schema/bom/1.4" version="1">
+  <components><component type="library"><name>demo</name><version>1</version></component></components>
+</bom>
