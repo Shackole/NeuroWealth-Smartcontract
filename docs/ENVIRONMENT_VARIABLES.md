@@ -17,6 +17,7 @@ paste secrets into issue reports.
 | `VAULT_CONTRACT_ID` | Required for contract event/yield jobs; unset disables or limits them | No | Soroban vault contract identifier. |
 | `SOROBAN_RPC_URL` | Optional; Soroban testnet URL | No | Soroban RPC endpoint. |
 | `SOROBAN_RPC_URL_FALLBACK` | Optional; Horizon testnet fallback | No | Secondary RPC endpoint where used. |
+| `RPC_RECOVERY_SUCCESS_THRESHOLD` | Optional; `2` | No | Consecutive successful probes required before a recovered RPC endpoint resumes full traffic (`agent/src/rpcRecovery.ts`). |
 | `SOROBAN_NETWORK_PASSPHRASE` | Optional; testnet passphrase | No | Network identity for Soroban transaction operations. Must match the RPC network. |
 | `STELLAR_RPC_URL` | Optional; Horizon testnet URL | No | Horizon endpoint used by older Stellar API and transaction paths. |
 | `STELLAR_NETWORK` | Optional; testnet unless set to `mainnet` | No | Selects network behavior in transaction queue code. |

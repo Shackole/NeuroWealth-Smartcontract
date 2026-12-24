@@ -132,6 +132,7 @@ backfill limits.
 - **Rebalancing Scheduler** (`src/scheduler.ts`): time-based and event-driven rebalancing with gas awareness (#651, below).
 - **Metrics & Dashboard API** (`src/metrics.ts`, `src/metricsApi.ts`): performance-metrics aggregation + HTTP endpoints for the dashboard UI (#652).
 - **State Backup & Failover** (`src/stateBackup.ts`, `src/failover.ts`): persistent agent state, lease-based hot standby (#655, `docs/DISASTER_RECOVERY.md`).
+- **Resilient RPC Client** (`src/rpcClient.ts`, `src/rpcRecovery.ts`): circuit breaker and latency tracking around the Soroban RPC endpoints. The circuit opens after 3 failures in 60 s and probes after 30 s; a recovered endpoint resumes full traffic only after `RPC_RECOVERY_SUCCESS_THRESHOLD` consecutive successful probes (default 2, #999), so a flapping primary cannot churn traffic back on one transient success.
 - **Service Recovery & Chain Reconciliation** (`src/serviceRecovery.ts`): idempotent queued transaction recovery, event checkpoint backfill, stroop-level chain accounting reconciliation, and data-gap gating after Redis/PostgreSQL interruptions (#527, `infra/README.md`).
 
 ---

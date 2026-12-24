@@ -11,6 +11,10 @@
  * primary instead of splitting brain. Maximum acceptable downtime is 5
  * minutes; with the default 15s heartbeat interval and 60s TTL, detection
  * plus promotion completes in well under 90 seconds.
+ *
+ * Endpoint-level (RPC) failover lives in `rpcClient.ts` / `rpcRecovery.ts`:
+ * traffic returns to a recovered primary endpoint only after a configurable
+ * streak of consecutive successful probes (#999).
  */
 
 import logger from './logger';
