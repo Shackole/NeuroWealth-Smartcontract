@@ -22,6 +22,7 @@ Open [http://localhost:3000](http://localhost:3000) to view the application.
 ## Documentation
 - [Metric Calculation Windows & Aggregate Guidelines](docs/METRIC_CALCULATION_WINDOWS.md): Sample windows, timestamp conventions, and missing-data rules for displayed dashboard figures.
 - [Reduced Motion Guidelines](docs/reduced-motion.md): Accessibility guidelines for reduced-motion preferences.
+- [Realtime Portfolio Reconnect Tests](docs/REALTIME_PORTFOLIO_TESTS.md): Component regression tests (run with `npm test`) covering balance recovery after a realtime outage, single-subscription reconnects, and freshness reconciliation.
 
 ---
 
