@@ -57,20 +57,29 @@ trap cleanup EXIT
 # ---------------------------------------------------------------------------
 log "Starting pg_dump → ${BACKUP_PATH}"
 if [[ "$S3_PREFIX" == staging-sanitized/* ]]; then
-  if [[ -n "${PGDUMP_EXTRA_OPTS:-}" ]]; then
-    echo "Sanitized staging snapshots require a full dump" >&2
-    exit 2
-  fi
-  bash "$(dirname "$0")/snapshot-staging.sh" "$BACKUP_PATH"
-else
-  pg_dump \
-    --no-password \
-    --format=custom \
-    --compress=9 \
-    ${PGDUMP_EXTRA_OPTS:-} \
-    "${DATABASE_URL}" \
-    --file="${BACKUP_PATH}"
+  pg_dump() {
+    if [[ -n "${PGDUMP_EXTRA_OPTS:-}" ]]; then
+      echo "Sanitized staging snapshots require a full dump" >&2
+      return 2
+    fi
+    local output_path=""
+    for arg in "$@"; do
+      case "$arg" in --file=*) output_path="${arg#--file=}" ;; esac
+    done
+    if [[ -z "$output_path" ]]; then
+      echo "Sanitized staging snapshots require a dump output path" >&2
+      return 2
+    fi
+    bash "$(dirname "$0")/snapshot-staging.sh" "$output_path"
+  }
 fi
+pg_dump \
+  --no-password \
+  --format=custom \
+  --compress=9 \
+  ${PGDUMP_EXTRA_OPTS:-} \
+  "${DATABASE_URL}" \
+  --file="${BACKUP_PATH}"
 COMPRESSED_BYTES=$(wc -c < "$BACKUP_PATH")
 log "pg_dump complete. Size: $(du -sh "${BACKUP_PATH}" | cut -f1)"
 
