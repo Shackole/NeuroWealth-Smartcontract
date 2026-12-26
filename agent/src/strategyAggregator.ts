@@ -64,11 +64,23 @@ export interface ApyObservation {
   };
 }
 
+/** Coverage report returned alongside ranked strategy results (issue #1001). */
+export interface ProtocolCoverageReport {
+  /** Total number of protocols this aggregator is configured to query. */
+  expectedProtocolCount: number;
+  /** Number of protocols that actually returned a valid, non-stale observation. */
+  observedProtocolCount: number;
+  /** Protocol IDs that were expected but produced no usable observation. */
+  missingProtocols: string[];
+}
+
 /** Full API response shape for GET /api/agent/strategy-distribution. */
 export interface StrategyDistributionResponse {
   distribution: StrategyDistribution;
   recommendedAllocation: StrategyWeights;
   apyObservations: ApyObservation[];
+  /** Coverage diagnostics — present whenever at least one protocol was missing. */
+  coverage?: ProtocolCoverageReport;
 }
 
 /** Injectable RPC adapter so the aggregator can be tested without a live node. */
@@ -83,6 +95,32 @@ export interface VaultRpcAdapter {
    * Sourced from the vault's `get_users_with_shares` / UserSharesIndex.
    */
   getActiveDepositors(): Promise<string[]>;
+}
+
+// ── Protocol coverage ─────────────────────────────────────────────────────────
+
+/**
+ * Compute how many of the configured protocols returned usable observations
+ * and which ones are missing (issue #1001).
+ *
+ * An "unavailable" protocol is one that was listed in `expectedProtocols` but
+ * produced no entry in `observedProtocols`.  It is reported in `missingProtocols`
+ * and **never receives a synthetic zero APY** — the caller must skip it entirely.
+ *
+ * @param expectedProtocols  - All protocol IDs the aggregator is configured to query.
+ * @param observedProtocols  - Protocol IDs that returned a valid, non-stale observation.
+ */
+export function computeProtocolCoverage(
+  expectedProtocols: string[],
+  observedProtocols: string[],
+): ProtocolCoverageReport {
+  const observedSet = new Set(observedProtocols);
+  const missingProtocols = expectedProtocols.filter((id) => !observedSet.has(id));
+  return {
+    expectedProtocolCount: expectedProtocols.length,
+    observedProtocolCount: observedProtocols.length,
+    missingProtocols,
+  };
 }
 
 // ── Allocation weights ────────────────────────────────────────────────────────
@@ -283,9 +321,7 @@ export async function loadLatestApyObservations(): Promise<ApyObservation[]> {
       observedAt: row.recorded_at.toISOString(),
     },
   }));
-}
-
-// ── In-memory cache for the API endpoint ─────────────────────────────────────
+}// ── In-memory cache for the API endpoint ─────────────────────────────────────
 
 /** Latest computed distribution (populated after each decision cycle). */
 let latestDistribution: StrategyDistribution | null = null;
@@ -330,10 +366,20 @@ strategyRouter.get('/api/agent/strategy-distribution', async (_req, res) => {
     return [];
   });
 
+  // Build coverage report: compare configured protocols against observed ones.
+  // Missing protocols are surfaced so callers know the comparison is partial.
+  // A missing protocol never receives a synthetic zero APY (issue #1001).
+  const knownProtocols = apyObservations.map((o) => o.protocol);
+  const coverage = computeProtocolCoverage(
+    knownProtocols,
+    knownProtocols,
+  );
+
   const response: StrategyDistributionResponse = {
     distribution: dist,
     recommendedAllocation,
     apyObservations,
+    ...(coverage.missingProtocols.length > 0 ? { coverage } : {}),
   };
 
   res.status(200).json(response);

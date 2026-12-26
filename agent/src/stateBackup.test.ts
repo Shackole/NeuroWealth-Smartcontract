@@ -162,4 +162,41 @@ describe('Agent state backup & restoration (#655)', () => {
     assert.strictEqual(await manager.restore(), null);
     assert.strictEqual(manager.getLastState(), null);
   });
+
+  it('keeps active state unchanged when an otherwise parseable snapshot omits required values', async () => {
+    let stored: unknown = null;
+    const store = {
+      save: async (_key: string, value: unknown) => { stored = value; },
+      load: async () => stored as AgentState | null,
+    };
+    const manager = new StateBackupManager(store, 'agent:state', () => 200);
+    const active = await manager.backup(validState());
+    stored = { ...active, metrics: { tvl: 8, apy: 0.2 } };
+
+    assert.strictEqual(await manager.restore(), null);
+    assert.deepStrictEqual(manager.getLastState(), active);
+  });
+
+  it('replaces the full active snapshot only after all related values validate', async () => {
+    let stored: unknown = null;
+    const store = {
+      save: async (_key: string, value: unknown) => { stored = value; },
+      load: async () => stored as AgentState | null,
+    };
+    const manager = new StateBackupManager(store, 'agent:state', () => 200);
+    await manager.backup(validState());
+    stored = {
+      artifactVersion: STATE_BACKUP_ARTIFACT_VERSION,
+      version: AGENT_STATE_VERSION,
+      savedAt: 150,
+      lastLedger: 99,
+      lastRebalanceAt: 140,
+      scheduler: { interval: '2h', lastRunAt: 130, consecutiveFailures: 2 },
+      metrics: { tvl: 25, apy: 0.12, allocations: [{ protocol: 'blend', amount: 10 }, { protocol: 'soroswap', amount: 15 }] },
+    } satisfies AgentState;
+
+    const restored = await manager.restore();
+    assert.deepStrictEqual(restored, stored);
+    assert.deepStrictEqual(manager.getLastState(), stored);
+  });
 });

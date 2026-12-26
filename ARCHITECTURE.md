@@ -6,6 +6,30 @@ This document describes the technical architecture of the NeuroWealth Vault cont
 
 The NeuroWealth Vault is a Soroban smart contract that implements a non-custodial yield vault on the Stellar blockchain. Users deposit USDC, and an AI agent automatically deploys those funds across various yield-generating protocols.
 
+## Identifying issued assets
+
+On a given Stellar network, match both `asset_code` and `asset_issuer` on
+Horizon balance lines. A trustline for one issuer cannot receive the other's
+USDC. These synthetic Testnet examples represent two separate deployments.
+
+| Deployment | Classic identifier (code:issuer) | Agent configuration |
+| --- | --- | --- |
+| A | `USDC:GAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQDZ7H` | Set `USDC_ISSUER` to A's G address |
+| B | `USDC:GABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEJXA` | Set `USDC_ISSUER` to B's G address |
+
+`agent/src/apiRouter.ts` reads balances and `agent/src/transactionQueue.ts`
+constructs payments using that issuer and the fixed code `USDC`. Set
+`USDC_ISSUER_ADDRESS` in `agent/src/issuerFreezeMonitor.ts` to the same issuer.
+
+For each deployment, derive its Stellar Asset Contract (SAC) address with
+`new Asset('USDC', issuer).contractId(networkPassphrase)` using the selected
+network's passphrase. Pass that C address as `usdc_token` to the vault's
+`initialize` in `neurowealth-vault/contracts/vault/src/lib.rs` and set
+`NEXT_PUBLIC_USDC_TOKEN_CONTRACT_ID` in the frontend environment
+(`frontend/src/lib/vaultHelpers.ts`). Before requesting a signature, compare
+the derived address with the vault's `get_usdc_token` result and the frontend
+setting. Stop if any differ, even if both assets display as USDC.
+
 ## Storage Layout
 
 ### Instance Storage
@@ -205,6 +229,22 @@ pub enum DataKey {
 ## Share Accounting Model
 
 The vault uses a share-based accounting model compatible with the ERC-4626 standard. Each depositor receives vault shares proportional to their contribution at the time of deposit. As yield accrues and `TotalAssets` grows relative to `TotalShares`, each share appreciates in value — meaning later redeemers receive more USDC per share than they originally paid.
+
+### Share supply lifecycle
+
+[Initialization](neurowealth-vault/contracts/vault/src/lib.rs#L2420) sets `TotalShares` to zero. The vault updates this counter together with the holder's balance when a transaction succeeds. No role has a standalone mint or burn operation.
+
+| Operation | Authorization and effect on supply |
+| --- | --- |
+| [Deposit](neurowealth-vault/contracts/vault/src/lib.rs#L2494-L2604) | The user authorizes a USDC transfer. The vault credits that user and increases supply by the same number of shares, rounding down at the pre-deposit rate. |
+| [Batch deposit](neurowealth-vault/contracts/vault/src/lib.rs#L2662-L2808) | The agent authorizes and funds the batch. Each credited entry increases its named beneficiary's shares and total supply before the next entry is priced. |
+| [Withdrawal](neurowealth-vault/contracts/vault/src/lib.rs#L2844-L3011) and [emergency withdrawal](neurowealth-vault/contracts/vault/src/lib.rs#L3792-L3896) | The holder authorizes redemption. The vault rounds the shares needed for the available payout up and subtracts them from both balances. Emergency withdrawal requires a pause. |
+| [Withdraw all](neurowealth-vault/contracts/vault/src/lib.rs#L3073-L3175) | The holder redeems eligible shares. Limited liquidity can reduce the burn and leave shares outstanding. |
+| [Migration](neurowealth-vault/contracts/vault/src/lib.rs#L3471-L3514) | The holder authorizes retirement of the migrated shares in the source vault. |
+
+**Fee shares.** Neither deposit path credits a fee recipient. The vault has no fee-share mint. Reporting yield changes the assets backing outstanding shares without increasing supply. [Locking and unlocking](neurowealth-vault/contracts/vault/src/lib.rs#L3586-L3734) change availability only. [Asset-specific deposits and withdrawals](neurowealth-vault/contracts/vault/src/lib.rs#L3209-L3405) use separate share accounting.
+
+**Empty vault example.** Assume the limits allow the amounts and all funds remain liquid. With zero assets and shares, [conversion starts at 1:1](neurowealth-vault/contracts/vault/src/lib.rs#L9887-L9904). Alice deposits 100 USDC (1,000,000,000 raw units) and receives 1,000,000,000 share units. If reported assets rise to 120 USDC, supply stays unchanged. Redeeming 60 USDC burns 500,000,000 units. Redeeming the remaining 60 burns the rest, returning both totals to zero. The next deposit starts at 1:1 again.
 
 ### Share Pricing
 

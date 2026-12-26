@@ -133,7 +133,7 @@ describe('WithdrawForm Component Tests', () => {
   it('renders error message when withdraw fails', async () => {
     server.use(
       http.post('/api/contract/withdraw', () => {
-        return HttpResponse.json({ success: false, error: 'Insufficient liquidity' }, { status: 500 });
+        return HttpResponse.json({ success: false, error: 'RPC Error(Contract, #7)' }, { status: 500 });
       })
     );
 
@@ -147,7 +147,7 @@ describe('WithdrawForm Component Tests', () => {
     await user.click(withdrawBtn);
 
     await waitFor(() => {
-      expect(screen.getByRole('alert')).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent(/cannot currently provide/i);
     });
   });
 
@@ -165,7 +165,7 @@ describe('WithdrawForm Component Tests', () => {
     await user.click(withdrawAllBtn);
 
     await waitFor(() => {
-      expect(screen.getByRole('alert')).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent(/check its status first/i);
     });
   });
 });

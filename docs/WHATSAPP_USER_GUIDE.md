@@ -8,6 +8,7 @@ crypto knowledge required — just send a message and the AI agent handles the r
 ## Table of Contents
 
 1. [Getting Started (Onboarding)](#getting-started-onboarding)
+   - [After a bot restart](#after-a-bot-restart)
 2. [Supported Commands](#supported-commands)
 3. [Example Conversations](#example-conversations)
    - [Deposit](#deposit)
@@ -89,6 +90,9 @@ Bot:   ✅ Balanced strategy selected.
        e.g. "deposit 100 USDC"
 ```
 
+> **Use test assets only.** Read [After a bot restart](#after-a-bot-restart)
+> before funding a prototype wallet.
+
 **Step 4 — First deposit**
 
 ```
@@ -105,6 +109,32 @@ Bot:   💸 Sending deposit request...
 > use. NeuroWealth manages the **custodial** Stellar keypair, stores its signing
 > secret encrypted in the backend, and signs transactions after your requests.
 > See the [FAQ](#faq) for more on custody and security.
+
+### After a bot restart
+
+Your WhatsApp chat can still show old messages after the bot has lost access
+to the wallet they describe. Here is a fictional example.
+
+| Time | What Maya sees | What happened |
+| --- | --- | --- |
+| 09:00 | After verification and `AGREE`, the bot shows Stellar address A. | The bot keeps Maya's session and encrypted wallet key in memory. |
+| 09:03 | The chat still shows address A. | The bot process restarts. Both in-memory records disappear. |
+| 09:04 | Maya sends `balance`. The bot asks her to send `hi` to start verification. | The same phone number now starts an unverified session. |
+| 09:05 | If Maya verifies again and replies `AGREE`, the bot shows a new address B. | Creating B generates a fresh keypair. It cannot sign for A or move A's funds. |
+
+A and B stand for different public addresses. A phone number, verification
+code or screenshot of A cannot restore its signing key. If the only copy was
+lost, access may be permanently lost. **Stop before sending funds or repeating
+a transfer.** Compare the full public addresses and contact support with the
+old public address and any transaction hash. Never share a secret key or OTP
+with support.
+
+A [conversation session](../whatsapp/src/stateManager.ts) can also expire
+after 15 minutes of inactivity. That timeout alone leaves the separate
+[wallet store](../whatsapp/src/walletService.ts) in memory. The
+[onboarding flow](../whatsapp/src/webhook.ts) creates a fresh wallet on
+consent, so a new verification prompt alone cannot tell you whether the old
+wallet is available.
 
 ---
 
@@ -254,15 +284,9 @@ The bot will reply with one of these messages if something goes wrong.
 
 ### Is my money safe?
 
-Your USDC is held in an **audited Soroban smart contract** on the Stellar blockchain —
-not in a bank account or on an exchange. The contract enforces that only you can
-withdraw your own funds, even the contract owner cannot take your USDC directly.
-
-For WhatsApp users, NeuroWealth holds a **custodial Stellar keypair** on your behalf
-(since WhatsApp users do not have their own Stellar wallet). This means you trust
-NeuroWealth to safeguard that key. We store keys in encrypted, access-controlled
-infrastructure. A future update will support key export for users who want full
-self-custody.
+The prototype holds the encrypted Stellar signing key in memory. Losing that
+key can prevent withdrawals even if the position still exists on Stellar.
+See [After a bot restart](#after-a-bot-restart) before using the prototype.
 
 ### How does the AI choose strategies?
 

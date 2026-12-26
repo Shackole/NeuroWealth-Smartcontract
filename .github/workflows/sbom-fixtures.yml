@@ -1,0 +1,23 @@
+name: CycloneDX schema fixtures
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/*sbom*.yml'
+      - 'scripts/validate-sboms.py'
+      - 'scripts/install-cyclonedx.sh'
+      - 'docs/fixtures/sbom/**'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash scripts/install-cyclonedx.sh
+      - run: |
+          python3 scripts/validate-sboms.py docs/fixtures/sbom/valid.{xml,json}
+          for ext in xml json; do
+            sed 's/library/invalid-type/' "docs/fixtures/sbom/valid.$ext" > "bad.$ext"
+            if python3 scripts/validate-sboms.py "bad.$ext" 2>error; then exit 1; fi
+            grep -F "Invalid CycloneDX inventory: bad.$ext" error
+          done

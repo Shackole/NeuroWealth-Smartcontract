@@ -1,5 +1,6 @@
 'use client';
 
+import { stellarConfig } from '@/lib/stellarConfig';
 import React, { useState } from 'react';
 import { SWRConfig } from 'swr';
 import { useWalletStore } from '@/lib/walletStore';
@@ -73,7 +74,7 @@ function Portfolio({ publicKey, network }: { publicKey: string; network: string 
           <LazyPortfolioChart
             data={publicKey ? chartData : []}
             defaultApy={vaultState.apy}
-            network={network}
+            network={stellarConfig.label}
             isConnected={Boolean(publicKey)}
           />
         </section>

@@ -37,8 +37,10 @@ def validate(manifest, expected_environment, wasm):
     checksum = manifest.get("wasm_sha256")
     if not isinstance(checksum, str) or not re.fullmatch(r"[0-9a-f]{64}", checksum):
         raise ValueError("wasm_sha256 must be a lowercase SHA-256 hex digest")
+    if wasm is not None and not wasm.is_file():
+        raise ValueError(f"wasm_sha256: missing artifact {wasm.name}")
     if wasm is not None and hashlib.sha256(wasm.read_bytes()).hexdigest() != checksum:
-        raise ValueError("wasm_sha256 does not match the supplied WASM file")
+        raise ValueError(f"wasm_sha256 does not match {wasm.name}")
 
 
 def main():
@@ -50,7 +52,7 @@ def main():
     try:
         validate(json.loads(args.manifest.read_text(encoding="utf-8")), args.environment, args.wasm)
     except (OSError, ValueError) as error:
-        parser.exit(1, f"Invalid deployment manifest: {error}\n")
+        parser.exit(1, f"Invalid deployment manifest {args.manifest.name}: {error}\n")
     print(f"Deployment manifest valid for {args.environment}")
 
 

@@ -1,3 +1,4 @@
+import { stellarConfig } from '@/lib/stellarConfig';
 import React from 'react';
 import type { Metadata } from 'next';
 import { TrendingUp, Users, Layers, Activity, RefreshCw, ArrowLeft, Zap } from 'lucide-react';
@@ -318,7 +319,7 @@ export default async function VaultStatsPage({
 
         {/* Footer note */}
         <p className="text-center text-xs text-slate-600 pb-6">
-          Data sourced from NeuroWealth Soroban vault on Stellar Testnet · No wallet connection required ·
+          Data sourced from NeuroWealth Soroban vault on {stellarConfig.label} · No wallet connection required ·
           Page auto-refreshes every 60 seconds
         </p>
       </main>

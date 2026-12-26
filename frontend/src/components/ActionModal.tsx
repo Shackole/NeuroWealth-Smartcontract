@@ -1,13 +1,16 @@
 'use client';
 
+import { stellarConfig } from '@/lib/stellarConfig';
 import { AssetAmountInput } from '@/components/AssetAmountInput';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { X, ArrowDownLeft, ArrowUpRight, Loader2, RefreshCw } from 'lucide-react';
+import { CheckCircle2, X, ArrowDownLeft, ArrowUpRight, Loader2, RefreshCw } from 'lucide-react';
 import { signWithFreighter } from '@/lib/freighter';
 import { fetchVaultCapState } from '@/lib/stellar';
 import { VaultCapIndicator, VaultCapData } from '@/components/VaultCapIndicator';
 import { TransactionIdentity } from '@/components/TransactionIdentity';
+import type { TransactionProgressStatus } from '@/lib/transactionProgress';
+import { REQUIRED_NETWORK } from '@/lib/vaultNetwork';
 import { useWalletStore } from '@/lib/walletStore';
 
 interface ActionModalProps {
@@ -38,16 +41,17 @@ export const ActionModal: React.FC<ActionModalProps> = ({
   const [loading, setLoading] = useState<boolean>(false);
   const [progressStatus, setProgressStatus] = useState<TransactionProgressStatus | null>(null);
   const [txHash, setTxHash] = useState<string>('');
-  const [ledgerSeq, setLedgerSeq] = useState<number | undefined>(undefined);
+  const txSuccess = progressStatus === 'confirmed';
+  const network = useWalletStore((state) => state.network);
   const [errorMessage, setErrorMessage] = useState<string | undefined>(undefined);
   const [capData, setCapData] = useState<VaultCapData | null>(null);
   const [capLoading, setCapLoading] = useState<boolean>(false);
 
   useEffect(() => {
     setAmount('');
-    setTxSuccess(false);
+    setProgressStatus(null);
     setTxHash('');
-  }, [userPublicKey]);
+  }, [userPublicKey, network]);
 
   // Refresh cap data each time the deposit modal is opened
   useEffect(() => {
@@ -61,7 +65,7 @@ export const ActionModal: React.FC<ActionModalProps> = ({
 
   if (!isOpen) return null;
 
-  const numAmount = parseFloat(amount) || 0;
+  const numAmount = canonicalValue ?? 0;
   const estimatedShares = (numAmount / exchangeRate).toFixed(4);
 
   // Deposit is disabled if TVL cap is reached or user personal cap is reached
@@ -74,8 +78,7 @@ export const ActionModal: React.FC<ActionModalProps> = ({
     ? Math.max(capData.userDepositCap - capData.userDeposits, 0)
     : undefined;
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const executeTransaction = async () => {
     if (!userPublicKey || (currentWalletKey && currentWalletKey !== userPublicKey) || numAmount <= 0 || depositBlocked) return;
 
     setLoading(true);
@@ -102,9 +105,6 @@ export const ActionModal: React.FC<ActionModalProps> = ({
       setProgressStatus('confirmation');
       await new Promise((res) => setTimeout(res, 1800));
 
-      // Criterion 2: Success strictly requires verified ledger confirmation
-      const confirmedLedgerNumber = 52194812 + Math.floor(Math.random() * 100);
-      setLedgerSeq(confirmedLedgerNumber);
       setProgressStatus('confirmed');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Transaction execution failed.';
@@ -118,6 +118,10 @@ export const ActionModal: React.FC<ActionModalProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!userPublicKey || numAmount <= 0 || depositBlocked) return;
+    if (progressStatus === 'review') {
+      void executeTransaction();
+      return;
+    }
     // Enter Review step first
     setProgressStatus('review');
   };
@@ -126,30 +130,8 @@ export const ActionModal: React.FC<ActionModalProps> = ({
     setAmount('');
     setProgressStatus(null);
     setTxHash('');
-    setLedgerSeq(undefined);
     setErrorMessage(undefined);
     onClose();
-  };
-
-  const handleAction = (actionKey: string) => {
-    switch (actionKey) {
-      case 'confirm_review':
-        executeTransaction();
-        break;
-      case 'retry':
-        executeTransaction();
-        break;
-      case 'complete':
-        handleResetAndClose();
-        break;
-      case 'cancel_review':
-      case 'cancel_signature':
-      case 'dismiss_error':
-        setProgressStatus(null);
-        break;
-      default:
-        break;
-    }
   };
 
   const refreshCap = () => {
@@ -166,7 +148,7 @@ export const ActionModal: React.FC<ActionModalProps> = ({
     sharesEstimate: parseFloat(estimatedShares),
     sharesSymbol: 'NV-SHARES',
     networkFee: '< 0.00001 XLM',
-    networkName: 'Stellar Testnet',
+    networkName: stellarConfig.label,
     userPublicKey: userPublicKey || '',
     txHash: txHash || undefined,
     ledgerSequence: ledgerSeq,
@@ -205,7 +187,7 @@ export const ActionModal: React.FC<ActionModalProps> = ({
             Transaction Hash: {txHash.substring(0, 12)}...{txHash.substring(txHash.length - 8)}
           </p>
           <p className="text-xs text-emerald-400 bg-emerald-500/10 py-2 px-3 rounded-lg border border-emerald-500/20 mb-6">
-            Confirmed in ~3.8 seconds on Stellar Devnet
+            Simulated confirmation on Stellar {REQUIRED_NETWORK}
           </p>
           <button
             onClick={handleResetAndClose}
@@ -215,7 +197,8 @@ export const ActionModal: React.FC<ActionModalProps> = ({
           </button>
         </div>
       ) : (
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} onChange={() => setProgressStatus(null)}>
+          {errorMessage && <p role="alert">{errorMessage}</p>}
           <div className="flex items-center gap-3 mb-6">
             <div
               className={`h-12 w-12 rounded-xl flex items-center justify-center ${
@@ -336,7 +319,7 @@ export const ActionModal: React.FC<ActionModalProps> = ({
 
           <button
             type="submit"
-            disabled={loading || numAmount <= 0 || depositBlocked}
+            disabled={loading || network !== REQUIRED_NETWORK || numAmount <= 0 || depositBlocked}
             className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-slate-950 font-bold py-3.5 rounded-xl transition-all shadow-glow-emerald disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {loading ? (
@@ -347,7 +330,7 @@ export const ActionModal: React.FC<ActionModalProps> = ({
             ) : depositBlocked ? (
               <span>Deposits Unavailable</span>
             ) : (
-              <span>Review &amp; Confirm {type === 'deposit' ? 'Deposit' : 'Withdrawal'}</span>
+              <span>{progressStatus === 'review' ? 'Confirm' : 'Review'} {type === 'deposit' ? 'Deposit' : 'Withdrawal'}</span>
             )}
           </button>
         </form>

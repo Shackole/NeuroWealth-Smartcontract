@@ -104,6 +104,7 @@ export interface GasAnalysis {
 
 export interface MetricsSnapshot {
   generatedAt: number;
+  collectedAt: string; // UTC ISO 8601, derived once at collection
   tvl: number;
   currentApy: number;
   peakTvl: number;
@@ -253,6 +254,7 @@ export class MetricsEngine {
 
     return {
       generatedAt: now,
+      collectedAt: new Date(now).toISOString(),
       tvl: this.tvl,
       currentApy: this.currentApy,
       peakTvl: this.peakTvl,

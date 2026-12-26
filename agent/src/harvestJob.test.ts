@@ -221,6 +221,44 @@ await test('getTvl failure is reported as a failed harvest', async () => {
   assert(result.error !== undefined, 'error message should be set');
 });
 
+await test('confirmed harvest age is unknown initially and survives skipped and failed attempts', async () => {
+  const originalNow = Date.now;
+  let clock = 1_700_000_000_000;
+  Date.now = () => clock;
+  let mode: 'success' | 'skip' | 'failure' = 'success';
+  const job = new HarvestJob(
+    {
+      executor: async () => mode === 'failure'
+        ? { success: false, error: 'tx rejected' }
+        : { success: true },
+      getTvl: async () => mode === 'skip' ? 500_000 : 5_000_000,
+    },
+    makeConfig(),
+  );
+
+  try {
+    assert(job.getLastConfirmedAt() === null, 'never-completed job has unknown last success');
+    assert(job.getLastConfirmedAge() === null, 'unknown last success has unknown age');
+
+    await job.runOnce();
+    assert(job.getLastConfirmedAt() === clock, 'successful execution records its completion time');
+
+    clock += 10_000;
+    mode = 'skip';
+    await job.runOnce();
+    assert(job.getLastConfirmedAt() === 1_700_000_000_000, 'skipped run preserves last success');
+    assert(job.getLastConfirmedAge() === 10_000, 'age advances across a skipped run');
+
+    clock += 10_000;
+    mode = 'failure';
+    await job.runOnce();
+    assert(job.getLastConfirmedAt() === 1_700_000_000_000, 'failed run preserves last success');
+    assert(job.getLastConfirmedAge() === 20_000, 'age advances across a failed run');
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
 // ── Summary ───────────────────────────────────────────────────────────────────
 
 console.log(`\n${'─'.repeat(50)}`);

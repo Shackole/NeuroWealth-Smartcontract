@@ -1,5 +1,6 @@
 'use client';
 
+import { useDisplayPreference } from '@/lib/useDisplayPreference';
 import React, { useMemo, useState } from 'react';
 import {
   AreaChart,
@@ -102,7 +103,7 @@ export interface EarningsHistoryChartProps {
 
 function ChartInner({ publicKey }: ChartInnerProps) {
   const reducedMotion = useReducedMotion();
-  const [range, setRange] = React.useState<Range>('1M');
+  const [range, setRange] = useDisplayPreference('range', '1M');
 
   React.useEffect(() => {
     if (initialData !== undefined) {

@@ -20,6 +20,8 @@ Adapters live in `agent/src/protocolAdapters.ts` and talk to venues through a
 `SorobanGateway` (read-only `call` + signed `invoke`), so the RPC binding is
 injected and mockable in tests.
 
+See [empty, zero and failed APY reads](#apy-read-outcomes) before consuming query results.
+
 ## Adapter registry, whitelist, and risk gate
 
 `ProtocolAdapterRegistry` decides whether a venue may receive funds:
@@ -63,3 +65,47 @@ shaped to match it.
 
 - [Phoenix orderbook DEX](PHOENIX_INTEGRATION.md)
 - [Aquarius AMM](AQUARIUS_INTEGRATION.md)
+
+## APY read outcomes
+
+Use these as independent fixtures for `SorobanGateway.call`. Both
+[Phoenix and Aquarius](../agent/src/protocolAdapters.ts) inherit the same
+`getApy(ctx)` implementation. It expects one finite number, optionally
+wrapped in a `value` field. An empty list is an invalid scalar response.
+There is no distinct “no observations” result.
+
+| Gateway fixture | Result returned to the adapter caller | Intended treatment |
+| --- | --- | --- |
+| Resolve `[]` | `{available: false, error: "get_apy: non-numeric response from venue"}` | Skip this sample. Preserve the empty response in diagnostics. |
+| Resolve `{value: 0}` | `{available: true, value: 0}` | Keep the observed 0% rate. Check availability before reading the value. |
+| Reject with `new Error("offline")` | `{available: false, error: "offline"}` | Report a request failure and omit the sample. |
+
+### What reaches aggregation
+
+The [yield job](../agent/src/yieldCheckJob.ts) consumes `ProtocolYieldData`
+from separate fetchers. Its default Blend and DEX fetchers use mock rates.
+It skips invalid or stale observations and exhausted fetch failures. A
+fresh, otherwise valid record with `currentApy: 0` passes validation.
+
+The [strategy aggregator](../agent/src/strategyAggregator.ts) independently
+reads the latest stored row per protocol from `apy_snapshots`. It never
+receives the gateway envelopes above. These database fixtures show what
+the distribution route includes in `apyObservations` when serving a distribution.
+
+| Database fixture | Aggregator output |
+| --- | --- |
+| Query resolves with `{rows: []}` | `[]` |
+| Only row is `{protocol: "blend", apy_bps: 0, recorded_at: new Date("2026-01-01T00:00:00Z")}` | `[{protocol: "blend", apyBps: 0, provenance: {source: "blend", observedAt: "2026-01-01T00:00:00.000Z"}}]` |
+| Query rejects with `new Error("offline")` | Loader rejects. The route logs a warning and returns `[]` for observations. |
+
+An empty or failed provider read can leave an older row visible. Check
+`observedAt` and logs before treating it as fresh. The route cannot
+distinguish an empty table from a database outage by payload alone.
+
+Other implementations lose information earlier. With valid pool data,
+the [DEX calculator](../agent/src/dexApyCalculator.ts) produces zero fees
+for both `{_embedded: {records: []}}` and a failed trades request, logging
+the failure. The [Blend fetcher](../agent/src/blendApyFetcher.ts) can
+return a cached sample after a contract error or throw without a fallback.
+Preserve the original observation time and failure context. Never fill
+missing samples with a synthetic zero.

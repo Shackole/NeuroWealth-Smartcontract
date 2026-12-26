@@ -1,5 +1,6 @@
 'use client';
 
+import { stellarConfig } from '@/lib/stellarConfig';
 import { create } from 'zustand';
 
 export type NetworkType = 'testnet' | 'mainnet' | 'unknown';
@@ -24,30 +25,40 @@ export interface WalletState {
   disconnect: () => void;
 }
 
-const expectedNetwork = process.env.NEXT_PUBLIC_STELLAR_NETWORK ?? 'testnet';
+const EXPECTED_NETWORK: NetworkType = stellarConfig.network;
 
-// A remembered address is not an authorized session. Keep identity in memory.
-export const useWalletStore = create<WalletState>((set, get) => ({
-  publicKey: null,
-  network: 'unknown',
-  revision: 0,
-  xlmBalance: null,
-  isConnecting: false,
-  isFreighterInstalled: false,
-  networkMismatch: false,
-  error: null,
+export const useWalletStore = create<WalletState>()(
+  persist(
+    (set) => ({
+      publicKey: null,
+      // This is the network used to build and sign transactions in this app.
+      network: EXPECTED_NETWORK,
+      xlmBalance: null,
+      isConnecting: false,
+      isFreighterInstalled: false,
+      networkMismatch: false,
+      error: null,
 
-  setPublicKey: (publicKey, network = publicKey ? get().network : 'unknown') =>
-    set((state) => {
-      if (publicKey === state.publicKey && network === state.network) return state;
-      return {
-        publicKey,
-        network,
-        revision: state.revision + 1,
-        xlmBalance: null,
-        error: null,
-        networkMismatch: !!publicKey && network !== expectedNetwork,
-      };
+      setPublicKey: (key) => set({ publicKey: key, network: key ? EXPECTED_NETWORK : 'unknown' }),
+      setNetwork: (network) =>
+        set({
+          network,
+          networkMismatch: network !== 'unknown' && network !== EXPECTED_NETWORK,
+        }),
+      setXlmBalance: (balance) => set({ xlmBalance: balance }),
+      setIsConnecting: (val) => set({ isConnecting: val }),
+      setIsFreighterInstalled: (val) => set({ isFreighterInstalled: val }),
+      setNetworkMismatch: (val) => set({ networkMismatch: val }),
+      setError: (err) => set({ error: err }),
+
+      disconnect: () =>
+        set({
+          publicKey: null,
+          xlmBalance: null,
+          network: 'unknown',
+          networkMismatch: false,
+          error: null,
+        }),
     }),
   setNetwork: (network) => get().setPublicKey(get().publicKey, network),
   setXlmBalance: (xlmBalance, revision = get().revision) =>

@@ -1,5 +1,7 @@
 # Monetary units and serialization
 
+Follow [one fractional deposit](#one-fractional-deposit) from input to storage.
+
 Use the unit at the boundary where a value is read or written. Never use
 JavaScript floating point as an input to financial execution or as an
 intermediate for converting raw contract integers.
@@ -69,3 +71,28 @@ documented in [`agent/API.md`](../agent/API.md).
 - `agent/src/apiRouter.ts` preserves monetary values as decimal strings in
   balance, earnings, and transaction history responses.
 - `ARCHITECTURE.md` links this glossary at the contract/client boundary.
+
+## One fractional deposit
+
+Assume a new holder, sufficient funds and passing vault limits. Start with
+125,000,000 raw assets, 100,000,000 raw shares and 100,000,000 total deposits.
+The exact codec and the current form take separate paths to the same integer
+for this example.
+
+| Boundary | Value and type |
+| --- | --- |
+| [Registered amount](../frontend/src/components/DepositForm.tsx#L603) | `"12.5"` (USDC decimal string) |
+| [Exact codec](../frontend/src/lib/amountCodec.ts#L19) | `parseAmountToUnits("12.5")` pads the fraction to `"5000000"` and adds `120000000n + 5000000n = 125000000n` (bigint) |
+| [Form validation](../frontend/src/lib/depositSchema.ts#L13) | [parseUsdcAmount](../frontend/src/lib/moneyInput.ts#L2) returns `12.5` (number) for validation. The field remains `"12.5"` (string). |
+| [Confirm](../frontend/src/components/DepositForm.tsx#L484) | `parseFloat(watchedAmount)` passes `12.5` (number) to `executeDeposit`. |
+| [toRawUnits](../frontend/src/lib/vaultHelpers.ts#L45) | `Math.round(12.5 * 10 ** 7)` gives `125000000` (number), then `BigInt` gives `125000000n`. This input is exactly representable. Avoid generalizing this number path to arbitrary decimals. |
+| [Deposit operation](../frontend/src/lib/vaultHelpers.ts#L336) | After the separate strategy transaction confirms, `deposit` takes the user's address ScVal and `nativeToScVal(rawAmount, { type: 'i128' })`, an i128 ScVal carrying `125000000`. |
+| [Vault deposit](../neurowealth-vault/contracts/vault/src/lib.rs#L2494) | Rust `user: Address`, `amount: i128 = 125000000`. The token transfer uses that same raw amount. |
+| [Mint conversion](../neurowealth-vault/contracts/vault/src/lib.rs#L9887) | Using pre-deposit totals, floor(125000000 × 100000000 / 125000000) = `100000000` raw shares (i128). An empty vault would mint `125000000` at parity. |
+| [Committed storage](../neurowealth-vault/contracts/vault/src/lib.rs#L2530) | All i128. `Shares(user)` becomes `100000000`, `TotalShares` becomes `200000000`, `TotalAssets` becomes `250000000` and `TotalDeposits` becomes `225000000`. |
+
+For `"12.50000001"` (eight fractional digits), the exact codec throws
+`AmountCodecError` with code `TOO_MANY_DECIMALS`. The form parser returns
+`null` and the schema also fails its seven-place check. No valid submission
+or rounded deposit should result. The rounding helper alone cannot enforce
+this input rule.

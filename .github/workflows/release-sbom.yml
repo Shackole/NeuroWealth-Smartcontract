@@ -35,7 +35,7 @@ jobs:
           syft-version: 1.54.1
           output-file: ${{ runner.temp }}/sbom-source-${{ github.sha }}.cdx.json
           upload-artifact: false
-          upload-release-assets: true
+          upload-release-assets: false
 
       - name: Generate agent runtime image inventory
         uses: anchore/sbom-action@v0.24.4
@@ -45,7 +45,7 @@ jobs:
           syft-version: 1.54.1
           output-file: ${{ runner.temp }}/sbom-agent-${{ github.sha }}.cdx.json
           upload-artifact: false
-          upload-release-assets: true
+          upload-release-assets: false
 
       - name: Generate monitoring runtime image inventory
         uses: anchore/sbom-action@v0.24.4
@@ -55,12 +55,25 @@ jobs:
           syft-version: 1.54.1
           output-file: ${{ runner.temp }}/sbom-monitoring-${{ github.sha }}.cdx.json
           upload-artifact: false
-          upload-release-assets: true
+          upload-release-assets: false
+
+      - run: bash scripts/install-cyclonedx.sh
+      - name: Validate and publish JSON inventories
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          files=("$RUNNER_TEMP"/sbom-{source,agent,monitoring}-"$GITHUB_SHA".cdx.json)
+          python3 scripts/validate-sboms.py "${files[@]}"
+          gh release upload "$TAG" "${files[@]}" --clobber
 
       - name: Archive release SBOMs
         uses: actions/upload-artifact@v4
         with:
           name: release-sboms-${{ github.sha }}
-          path: ${{ runner.temp }}/sbom-*.cdx.json
+          path: |
+            ${{ runner.temp }}/sbom-source-${{ github.sha }}.cdx.json
+            ${{ runner.temp }}/sbom-agent-${{ github.sha }}.cdx.json
+            ${{ runner.temp }}/sbom-monitoring-${{ github.sha }}.cdx.json
           if-no-files-found: error
           retention-days: 90

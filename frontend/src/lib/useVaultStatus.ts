@@ -47,7 +47,9 @@ export function useVaultStatus(): VaultStatusState {
   const fetch_ = useCallback(async () => {
     try {
       const res = await fetch('/api/vault/status');
-      if (!res.ok) return;
+      if (!res.ok || res.headers.get('X-Data-Freshness') === 'stale') {
+        throw new Error('Current vault status unavailable');
+      }
       const data = await res.json() as {
         availability?: 'available' | 'unavailable';
         mode?: 'normal' | 'pause' | 'emergency' | 'recovery' | 'unknown';
@@ -68,7 +70,11 @@ export function useVaultStatus(): VaultStatusState {
         loaded: true,
       });
     } catch {
-      setState((prev) => ({ ...prev, loaded: true }));
+      setState({
+        availability: 'unavailable', mode: 'unknown', paused: false,
+        depositsAllowed: null, withdrawalsAllowed: null, reason: null,
+        expectedResume: null, loaded: true,
+      });
     }
   }, []);
 

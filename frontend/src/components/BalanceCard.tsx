@@ -1,5 +1,6 @@
 'use client';
 
+import { useDisplayPreference } from '@/lib/useDisplayPreference';
 import React from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -24,6 +25,8 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
   onOpenWithdraw,
   isConnected
 }) => {
+  const [currency, selectCurrency, currencies] = useDisplayPreference('currency', 'USDC');
+  const displayValue = currency === 'USD' ? usdEquivalent : balance;
   const locale = useParams<{ locale: string }>()?.locale ?? 'en';
 
   return (
@@ -42,9 +45,9 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
       <div className="mb-6">
         <div className="flex flex-wrap items-baseline gap-2">
           <span className="break-all text-4xl font-extrabold tracking-tight text-white font-mono">
-            {isConnected ? balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'}
+            {isConnected ? displayValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'}
           </span>
-          {isConnected ? (
+          {currency === 'USD' ? <span>USD (estimated)</span> : isConnected ? (
             <Link
               href={{ pathname: `/${locale}/deposit`, query: { asset: DEPOSIT_ASSET } }}
               aria-label={`Deposit ${DEPOSIT_ASSET}`}
@@ -57,7 +60,11 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
           )}
         </div>
         <p className="text-sm text-slate-400 mt-1 font-mono">
-          ≈ ${isConnected ? usdEquivalent.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'} USD
+          <select aria-label="Display currency" className="bg-slate-900 text-white"
+            value={currency} onChange={event => selectCurrency(event.target.value)}>
+            {currencies.map(unit => <option key={unit}>{unit}</option>)}
+          </select>
+          {currency === 'USD' ? ` ${isConnected ? balance : 0} USDC` : <> ≈ ${isConnected ? usdEquivalent.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '0.00'} USD</>}
           <span className="ml-3 text-xs text-slate-500">Rate: {exchangeRate.toFixed(4)} USDC/Share</span>
         </p>
       </div>

@@ -56,3 +56,51 @@ The workflow files are the source of truth for automated CI coverage:
 Do not infer suite coverage from README badges or a package having a `test`
 script. Conversely, a CI job only covers the command and paths shown in its
 workflow. Keep this matrix aligned with package scripts and CI workflow edits.
+
+## Deterministic time fixtures
+
+Choose the clock read by the code under test. Advancing one of these
+fixtures leaves the other two unchanged.
+
+| Behavior | Clock to move | Fixture |
+|---|---|---|
+| Rebalance cooldown | Ledger sequence (ledger count) | [Cooldown tests](../neurowealth-vault/contracts/vault/src/tests/test_rebalance_cooldown.rs) use `env.ledger().with_mut(\|li\| li.sequence_number = 100)`. |
+| Report time | Ledger timestamp (Unix seconds) | [Blend report test](../neurowealth-vault/contracts/vault/src/tests/test_update_total_assets_blend.rs) uses `env.ledger().set_timestamp(600)`. |
+| Scheduled work | Agent time (milliseconds) | [Scheduler tests](../agent/src/scheduler.test.ts) inject `now: () => now.t`. [Failover tests](../agent/src/failover.test.ts) similarly advance `fixture.clock.t` for lease expiry. |
+
+### Rust boundary
+
+Start each case with a fresh `Env::default()`, import the Soroban
+`testutils::Ledger` trait and use the cooldown suite's auth and vault setup.
+Set sequence 100, configure a 50-ledger cooldown and rebalance once.
+At 149 the second rebalance is still blocked. In a separate case repeat
+the setup and set sequence 150. The second rebalance succeeds and
+`get_last_rebalance_ledger()` returns 150. Changing the timestamp by
+50 seconds cannot satisfy this check. Keep sequence fixed when checking
+a reported timestamp so the assertion isolates the clock being read.
+
+### Agent boundary
+
+Inside an async case in the scheduler suite, keep the injected clock and
+the argument to [tick](../agent/src/scheduler.ts) synchronized. The first
+tick establishes the baseline for the default four-hour interval.
+
+```ts
+const now = { t: 1_000_000 };
+const { scheduler } = makeScheduler([OK], now);
+assert.strictEqual((await scheduler.tick(now.t)).length, 1);
+now.t += 4 * HOUR - 1;
+assert.strictEqual((await scheduler.tick(now.t)).length, 0);
+now.t += 1;
+assert.strictEqual((await scheduler.tick(now.t)).length, 1);
+```
+
+Create a new scheduler, clock and backing store per case. Reusing a scheduler
+also carries over its last run, queued jobs and failure counters. Moving
+`now.t` does not fire JavaScript timeouts. For callback tests using Node's
+mock timers, advance the timer queue with `t.mock.timers.tick(ms)` and
+await the resulting work. Stop recurring work and call
+`t.mock.timers.reset()` in a `finally` block, even if an assertion fails.
+If patching `Date.now` manually, save the original function before the
+patch and restore it in `finally`. Avoid concurrent cases sharing patched
+globals or relying on a previous test to restore real time.

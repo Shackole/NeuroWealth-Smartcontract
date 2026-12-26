@@ -4,11 +4,12 @@ import { forwardRef, useId, useState, type ComponentPropsWithoutRef } from 'reac
 import { parsePastedAssetAmount } from '@/lib/moneyInput';
 
 type AssetAmountInputProps = Omit<ComponentPropsWithoutRef<'input'>, 'type' | 'onPaste'> & {
+  decimalText?: boolean;
   onPasteAmount: (value: string) => void;
 };
 
 export const AssetAmountInput = forwardRef<HTMLInputElement, AssetAmountInputProps>(
-  function AssetAmountInput({ onPasteAmount, onChange, value, ...props }, ref) {
+  function AssetAmountInput({ decimalText, onPasteAmount, onChange, value, ...props }, ref) {
     const errorId = useId();
     const [pasteError, setPasteError] = useState<string>();
     const visibleError = value === '' ? pasteError : undefined;
@@ -18,7 +19,7 @@ export const AssetAmountInput = forwardRef<HTMLInputElement, AssetAmountInputPro
         <input
           {...props}
           ref={ref}
-          type="number"
+          type={decimalText ? 'text' : 'number'}
           inputMode="decimal"
           value={value}
           aria-invalid={visibleError ? true : props['aria-invalid']}

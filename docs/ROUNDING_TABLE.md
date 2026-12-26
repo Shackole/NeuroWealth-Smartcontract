@@ -92,14 +92,16 @@ Used by: `withdraw` (assets returned), `withdraw_all`, `preview_shares_to_assets
 
 ### Deposit path
 
+See [Reconciling repeated deposits](REPEATED_DEPOSITS.md) for a worked comparison.
+
 | `assets` | `preview_deposit_to_shares` | Actual shares minted |
 |---|---|---|
 | `0` | `0` | rejected by `AmountMustBePositive` |
-| `1` (1 stroop) | `1` (bootstrap) | `1` (bootstrap) |
+| `1` (1 stroop) | `1` (bootstrap) | rejected below the default minimum |
 | `total_assets` (exactly) | `total_shares` | `total_shares` |
 | `total_assets − 1` | `total_shares − 1` | `total_shares − 1` |
 
-The preview is identical to the live path because both call
+For an accepted amount at unchanged totals, preview and deposit both call
 `convert_to_shares_internal` directly.  No fee is applied in this vault.
 
 ### Withdraw path

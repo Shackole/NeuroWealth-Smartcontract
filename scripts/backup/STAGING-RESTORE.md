@@ -23,3 +23,18 @@ testnet, including their ledger sequence. Timing and outcome are retained in a
 90-day workflow artifact and the GitHub Actions summary. Run it manually from
 the Actions tab for an on-demand drill. No production database URL or
 production signing credential is used.
+
+## Snapshot counts
+
+Run `backup-db.sh` against an already sanitized testnet database with
+`BACKUP_S3_PREFIX=staging-sanitized/` and a dedicated bucket. The producer
+uses a shared PostgreSQL snapshot for the full dump and the relations in
+`critical-counts.sql`. Keep the adjacent `<dump>.enc.counts.json` object
+under the same read restrictions and lifecycle as its dump. Regenerate older
+backups before selecting them, since missing count files fail the drill.
+
+The separate counts artifact maps each table to [snapshot, restored].
+Zero means empty. A null on either side or any difference fails the drill.
+The Restore count fixtures workflow reproduces this on disposable PostgreSQL
+with one synthetic user, a deleted row and a dropped empty audit_logs table.
+Use PostgreSQL 16 client tools to produce dumps for the version 16 drill.

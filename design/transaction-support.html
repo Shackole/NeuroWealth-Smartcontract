@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Support summary · NeuroWealth</title>
+<style>
+body{background:#081120;color:#eff6ff;font:1rem/1.6 system-ui;margin:6vh auto;padding:1rem;max-width:42rem}
+section,details{background:#101e34;border:1px solid #30445d;border-radius:18px;padding:1.4rem;margin:1rem 0}
+button,a{display:inline-block;color:#64efc7;padding:.7rem;font:inherit;cursor:pointer}
+button{border:none;border-radius:10px;background:#64efc7;color:#081120;font-weight:700}
+:focus-visible{outline:3px solid orange;outline-offset:4px}
+strong{font:700 1.8rem monospace}p,details{color:#c1cee1}
+</style>
+<style>
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:1rem/1.7 monospace}
+summary{cursor:pointer}
+</style>
+<main>
+<h1>Share a transaction</h1>
+<p>Support can use this public reference to look up the transaction and linked accounts. Review the exact text before copying.</p>
+<section aria-labelledby="label">
+<h2 id="label">Clipboard preview</h2>
+<pre aria-labelledby="label" tabindex="0" id="preview">Network: Stellar Testnet
+Hash: 1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef
+Status: Confirmed</pre>
+<button id="copy" aria-describedby="label">Copy transaction summary</button>
+<p role="status" id="feedback"></p>
+</section>
+<details><summary>Design notes and usability check</summary>
+<p>This sample uses a fictional hash. Show this panel after submission, separately from TransactionIdentity’s signing account. Build the preview from a known network, a validated 64-character hexadecimal transaction hash and a predefined status. Disable copying when any field is unavailable. Freeze the preview during review.</p>
+<p>Tab through the preview to Copy. Activate with Enter or Space and listen for the result. Paste into a blank editor and compare all three lines including the full hash. Confirm no other fields appear. Deny clipboard access and check that just the preview is selected for manual copying.</p>
+</details>
+</main>
+<script>
+const preview = document.getElementById('preview')
+const feedback = document.getElementById('feedback')
+document.getElementById('copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(preview.textContent)
+    feedback.textContent = 'Transaction summary copied.'
+  } catch {
+    preview.focus()
+    const range = document.createRange()
+    range.selectNodeContents(preview)
+    const selection = window.getSelection()
+    selection.removeAllRanges()
+    selection.addRange(range)
+    feedback.textContent = 'Clipboard unavailable. Press Ctrl+C or Command+C to copy the selected preview.'
+  }
+}
+</script>
+</html>

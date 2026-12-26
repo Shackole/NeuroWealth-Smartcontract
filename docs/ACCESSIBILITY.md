@@ -141,6 +141,9 @@ one screen-reader pass, plus any unverified item as an explicit follow-up. The
 automated browser scan and the `packages/vault-ui` axe tests complement these
 checks; neither replaces them.
 
+For the full signing and rejection sequence, see the
+[keyboard walkthrough for deposit signing](DEPOSIT_SIGNING_KEYBOARD.md).
+
 ## Manual screen-reader checklist
 
 Run before tagging a UI release. Tick each item in the PR description.

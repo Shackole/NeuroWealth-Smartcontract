@@ -15,6 +15,7 @@ All tokens are defined in [`frontend/tailwind.config.js`](../frontend/tailwind.c
 5. [Accessibility](#accessibility)
 6. [Storybook](#storybook)
 7. [Usage Conventions](#usage-conventions)
+8. [Reviewing financial token changes](#reviewing-financial-token-changes)
 
 ---
 
@@ -168,13 +169,14 @@ values without copying hex codes into components.
 
 Use `semanticColors.focus.light` (`#047857`) on light surfaces and
 `semanticColors.focus.dark` (`#34d399`) on dark surfaces. Both are visible as a
-2 px focus ring with a 2 px offset; keep a visible outline when a component has
+2 px focus ring with a 2 px offset. Keep a visible outline when a component has
 its own border or shadow. Use `semanticColors.feedback.errorText.light`
 (`#b91c1c`) on white surfaces and `semanticColors.feedback.errorText.dark`
 (`#fca5a5`) on the dashboard dark surface
 (`semanticColors.surfaceDark.page`, `#080b11`). Error messages must also have
 `role="alert"` or a field-associated description and must not rely on color
-alone; retain the icon and text label.
+alone. Retain the icon and text label. See the
+[financial component map and reviewer checklist](#reviewing-financial-token-changes).
 
 ### Exceptions
 
@@ -285,25 +287,19 @@ All components target **WCAG 2.1 Level AA**.
 
 ## Storybook
 
-Storybook is configured in `frontend/.storybook/` (after running `npx storybook init`).
+The [Storybook configuration](../frontend/.storybook/main.ts) discovers stories
+under `frontend/src`. The [preview configuration](../frontend/.storybook/preview.tsx)
+loads the app stylesheet and provides light, dark, and dark card backgrounds.
+The [frontend package](../frontend/package.json) has no Storybook script or
+dependencies in this checkout. Use an existing Storybook installation with the
+configured addons, or use an app preview from the
+[local development guide](LOCAL_DEVELOPMENT.md).
 
-### Setup
-
-```bash
-cd frontend
-npx storybook@latest init
-npm run storybook
-```
-
-Stories live alongside components as `ComponentName.stories.tsx`.
-
-### Available stories
-
-| Story                    | Path |
-|--------------------------|------|
-| Design System / Button   | `ui/Button.stories.tsx` |
-| Design System / Badge    | `ui/Badge.stories.tsx`  |
-| Design System / Card     | `ui/Card.stories.tsx`   |
+| Story | Source |
+| --- | --- |
+| Design System / Button | [Button stories](../frontend/src/components/ui/Button.stories.tsx) |
+| Design System / Badge | [Badge stories](../frontend/src/components/ui/Badge.stories.tsx) |
+| Design System / Card | [Card stories](../frontend/src/components/ui/Card.stories.tsx) |
 
 ---
 
@@ -322,8 +318,9 @@ const color = tokens.colors.primary[500]; // '#10b981'
 
 ### Dark mode
 
-All components support dark mode via Tailwind's `darkMode: 'class'` strategy.  
-Toggle by adding/removing `dark` class on `<html>`.
+Tailwind's `darkMode: 'class'` strategy enables `dark:` variants when `<html>`
+has the `dark` class. Some financial surfaces use fixed colors, so inspect
+the rendered surface in each theme.
 
 ```tsx
 // ThemeProvider sets class='dark' on <html>
@@ -340,3 +337,49 @@ progressively wider layouts.
 ```tsx
 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
 ```
+
+## Reviewing financial token changes
+
+Check both the TypeScript reference and the Tailwind utilities. The focus and
+error colors are declared in both files. The spacing reference mirrors
+Tailwind's default scale, which supplies the JSX utilities. Editing the
+TypeScript reference alone leaves their rendered values unchanged.
+[Token definitions](../frontend/src/lib/design-tokens.ts),
+[Tailwind configuration](../frontend/tailwind.config.js).
+
+| Definition and utility | Financial consumers and preview |
+| --- | --- |
+| `semanticColors.focus.dark` (`#34d399`) → `colors.focus.dark` → `focus-visible:ring-focus-dark` | Tab to Deposit and Withdraw in [BalanceCard](../frontend/src/components/BalanceCard.tsx) on the [dashboard](../frontend/src/app/%5Blocale%5D/dashboard/page.tsx). Tab to a valid amount input in [DepositForm](../frontend/src/components/DepositForm.tsx) and to the amount input in [WithdrawalModal](../frontend/src/components/WithdrawalModal.tsx) in isolated previews. |
+| `semanticColors.feedback.errorText.dark` (`#fca5a5`) → `colors.feedback.error.text.dark` → `text-feedback-error-text-dark` and `focus-visible:ring-feedback-error-text-dark` | In **DepositForm**, type `0.50` USDC to show the minimum amount error. Check the color on the message and the focused invalid field. Keep the warning icon, explanatory text, and the field's `aria-invalid` and `aria-describedby` association. See the [deposit validation schema](../frontend/src/lib/depositSchema.ts). |
+| `spacing[3]` (12 px), `spacing[4]` (16 px), and `spacing[6]` (24 px) → Tailwind `gap-3`, `p-4`, `p-6`, `py-3`, and `px-4` | **BalanceCard** uses `p-4 sm:p-6` and `gap-3` between its actions. **DepositForm** and **WithdrawalModal** use `p-6` for the dialog and `py-3 px-4` for the amount input. The [Card primitive](../frontend/src/components/ui/Card.tsx) maps medium padding to `p-6`. Preview it with **WithHeaderAndDivider**, which shows a portfolio balance. |
+| `semanticColors.surface.card` (`#f8fafc`) and `surfaceDark.card` (`#121824`) → `colors.card.DEFAULT` and `colors.card.dark` → `bg-card dark:bg-card-dark` | Compare the **Card** story in both themes. **BalanceCard** uses the light and dark `.glass-panel-interactive` rules in [the app stylesheet](../frontend/src/app/globals.css), so check it separately if you intend the color change to affect both surfaces. |
+
+For a local app preview, use `/en/dashboard` for the balance card. The
+route uses `ActionModal`, so preview **DepositForm** and **WithdrawalModal**
+directly when reviewing their tokens. If the dashboard is blocked by the
+current modal source, mount **BalanceCard** directly with a sample balance and
+`isConnected` set to true. Use a temporary client page under
+`frontend/src/app/[locale]/` with [ThemeToggle](../frontend/src/components/ThemeToggle.tsx)
+and the component under review. The locale layout already provides
+[ThemeProvider](../frontend/src/components/ThemeProvider.tsx). For
+**WithdrawalModal**, set `isOpen` to true, use a sample balance of `100.25`
+USDC and exchange rate of `1.042`, then toggle `isPaused` to review the warning.
+Stop at the preview before signing.
+
+### Visual regression checklist
+
+- [ ] Capture the before and after on light and dark settings at 320 CSS px and
+  desktop width. Inspect the actual background under each control. The
+  dashboard shell and parts of the forms use fixed dark colors in either
+  setting.
+- [ ] Tab through the balance actions and valid and invalid amount inputs.
+  Check the focus ring against the input border, ring offset, and surrounding
+  surface. The light focus and error tokens (`#047857` and `#b91c1c`) apply to
+  light surfaces where their utilities are chosen. These financial controls
+  currently select the dark tokens for their focus and validation states.
+- [ ] Trigger the deposit amount error and the withdrawal pause state. Confirm
+  the message remains readable without color and that the alert icon and text
+  remain visible. Check that the error still belongs to the amount field.
+- [ ] Check a long balance with grouped digits and its USDC unit, the MAX
+  control, and the review actions. Confirm none overlap or clip and the
+  separate XLM network fee stays legible when the layout wraps.

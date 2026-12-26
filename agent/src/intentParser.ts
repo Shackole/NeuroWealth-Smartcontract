@@ -351,11 +351,26 @@ async function callOpenAI(
 // Rule-based fallback parser
 // ─────────────────────────────────────────────────────────
 
+function clarifyConflictingActions(message: string): ParsedIntent | null {
+  if (!/\bdeposit(?:s|ed|ing)?\b/i.test(message) ||
+      !/\bwithdraw(?:s|al|als|ing|_all)?\b/i.test(message)) return null;
+
+  return {
+    action: 'clarify',
+    clarifyingQuestion: 'Do you want to deposit or withdraw? Please specify one action and amount.',
+    confidence: 1,
+    raw: message,
+  };
+}
+
 /**
  * Fast regex fallback used when all LLM providers are unavailable.
  * Covers the most common intents with high recall.
  */
 export function parseIntentWithRegex(message: string): ParsedIntent {
+  const clarification = clarifyConflictingActions(message);
+  if (clarification) return clarification;
+
   const lower = message.toLowerCase().trim();
 
   // Withdraw all
@@ -429,6 +444,9 @@ export async function parseIntent(
   userId: string,
   message: string,
 ): Promise<ParsedIntent> {
+  const clarification = clarifyConflictingActions(message);
+  if (clarification) return clarification;
+
   const history = getConversationHistory(userId);
 
   for (const provider of ['anthropic', 'openai'] as const) {

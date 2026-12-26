@@ -1,5 +1,6 @@
 'use client';
 
+import { useDisplayPreference } from '@/lib/useDisplayPreference';
 import React, { useId, useMemo, useState } from 'react';
 import {
   ResponsiveContainer,
@@ -62,10 +63,19 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
   const reducedMotion = useReducedMotion();
   const viewId = useId();
   const [showTable, setShowTable] = useState(false);
-  const series = useMemo(() => data.map((point) => ({
+  const [range, selectRange, ranges] = useDisplayPreference('range', 'All');
+  const visible = useMemo(() => {
+    if (range === 'All' || !data.length) return data;
+    const days = { '1D': 1, '7D': 7, '1M': 30, '3M': 90 }[range];
+    const timestamps = data.map(point => Date.parse(point.date.replace(/ UTC$/, 'T00:00:00Z')));
+    const end = timestamps.reduce((latest, time) => Math.max(latest, time), -Infinity);
+    if (!Number.isFinite(end)) return data;
+    return data.filter((_, index) => timestamps[index] > end - days * 86400000);
+  }, [range, data]);
+  const series = useMemo(() => visible.map((point) => ({
     ...point,
     apy: point.apyBps == null ? defaultApy : point.apyBps / 100,
-  })), [data, defaultApy]);
+  })), [visible, defaultApy]);
   const summary = useMemo(() => {
     const first = series[0];
     const last = series.at(-1);
@@ -103,6 +113,12 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
           <h3 className="text-lg font-bold text-white tracking-tight">
             Portfolio Growth &amp; Yield
           </h3>
+          <label className="text-sm text-slate-300">
+            Chart range{' '}
+            <select className="bg-slate-900" value={range} onChange={event => selectRange(event.target.value)}>
+              {ranges.map(label => <option key={label}>{label}</option>)}
+            </select>
+          </label>
           <p className="text-xs text-slate-400">
             Autonomous Soroban vault earnings in USDC and annualized APY (%) on{' '}
             <span className="font-semibold text-slate-300">{network}</span> ·{' '}

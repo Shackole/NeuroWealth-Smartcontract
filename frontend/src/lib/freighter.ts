@@ -1,3 +1,4 @@
+import { stellarConfig } from '@/lib/stellarConfig';
 import {
   isConnected as checkFreighterConnected,
   requestAccess as requestFreighterAccess,
@@ -82,8 +83,8 @@ export async function connectFreighterWallet(
       }
     }
 
-    const { address, error } = await requestFreighterAccess();
-    return error ? null : address || null;
+    const { address } = await requestFreighterAccess();
+    return address || null;
   } catch (err: any) {
     console.error('Failed to connect Freighter wallet:', err);
     return null;
@@ -94,19 +95,20 @@ export async function connectFreighterWallet(
  * Signs a XDR transaction string using Freighter extension.
  */
 export async function signWithFreighter(xdr: string, networkPassphrase?: string): Promise<string | null> {
+  if (networkPassphrase !== undefined && networkPassphrase !== stellarConfig.passphrase) return null;
   try {
     if (typeof window !== 'undefined' && (window as any).freighter) {
       const f = (window as any).freighter;
       if (typeof f.signTransaction === 'function') {
         const signed = await f.signTransaction(xdr, {
-          networkPassphrase: networkPassphrase || 'Test SDF Network ; September 2015'
+          networkPassphrase: stellarConfig.passphrase
         });
         if (signed) return signed;
       }
     }
 
     const signedXdr = await signFreighterTx(xdr, {
-      networkPassphrase: networkPassphrase || 'Test SDF Network ; September 2015'
+      networkPassphrase: stellarConfig.passphrase
     });
     return signedXdr;
   } catch (err) {

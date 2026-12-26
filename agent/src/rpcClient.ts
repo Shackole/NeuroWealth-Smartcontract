@@ -4,6 +4,11 @@
  * Supports a primary endpoint and an optional same-network fallback for
  * explicitly opted-in idempotent reads. After 3 primary failures in a
  * 60-second window the circuit opens; after 30 seconds it permits a probe.
+ * A half-open endpoint only returns to full traffic after
+ * `RPC_RECOVERY_SUCCESS_THRESHOLD` consecutive successful probes (default 2),
+ * so a single transient success cannot pull a flapping primary back into
+ * rotation (Issue #999). The sustained-recovery rules live in
+ * `rpcRecovery.ts` and are unit-tested there.
  *
  * RPC latency is recorded in the agent Prometheus registry and in structured logs.
  *
@@ -11,11 +16,18 @@
  *   SOROBAN_RPC_URL          Primary endpoint   (default: Stellar public testnet)
  *   SOROBAN_RPC_URL_FALLBACK Explicit fallback endpoint on the same network
  *   SOROBAN_NETWORK_PASSPHRASE Expected network identity, required with fallback
+ *   RPC_RECOVERY_SUCCESS_THRESHOLD Consecutive successful probes before a
+ *                             recovered endpoint resumes full traffic (default 2)
  */
 
 import { rpc as SorobanRpc } from '@stellar/stellar-sdk';
 import logger from './logger';
 import { measureRpcRoundTrip } from './rpcMetrics';
+import {
+  EndpointRecoveryTracker,
+  RecoveryCircuitState,
+  parseRecoverySuccessThreshold,
+} from './rpcRecovery';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -31,24 +43,37 @@ if (FALLBACK_RPC_URL && !EXPECTED_NETWORK_PASSPHRASE) {
 }
 
 /** Number of failures in the window before the circuit opens. */
-const FAILURE_THRESHOLD = 3;
-/** Window (ms) in which failures are counted. */
 const FAILURE_WINDOW_MS = 60_000;
-/** How long the circuit stays open before probing again (ms). */
-const RESET_INTERVAL_MS = 30_000;
+
+const RAW_RECOVERY_SUCCESS_THRESHOLD = process.env.RPC_RECOVERY_SUCCESS_THRESHOLD;
+const RECOVERY_SUCCESS_THRESHOLD = parseRecoverySuccessThreshold(
+  RAW_RECOVERY_SUCCESS_THRESHOLD,
+);
+if (RAW_RECOVERY_SUCCESS_THRESHOLD != null && RECOVERY_SUCCESS_THRESHOLD == null) {
+  logger.warn(
+    { value: RAW_RECOVERY_SUCCESS_THRESHOLD, fallback: 2 },
+    'RPC_RECOVERY_SUCCESS_THRESHOLD must be an integer >= 1; using default',
+  );
+}
+
+/** Sustained-recovery circuit per endpoint, honoring the configured threshold. */
+function makeRecoveryTracker(): EndpointRecoveryTracker {
+  return new EndpointRecoveryTracker({
+    recoverySuccessThreshold: RECOVERY_SUCCESS_THRESHOLD ?? undefined,
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Circuit-breaker state
 // ---------------------------------------------------------------------------
 
-type CircuitState = 'closed' | 'open' | 'half-open';
+type CircuitState = RecoveryCircuitState;
 
 interface EndpointState {
   url: string;
   server: SorobanRpc.Server;
-  state: CircuitState;
-  failureTimes: number[];   // epoch ms of recent failures
-  openedAt: number | null;  // epoch ms when circuit last opened
+  /** Sustained-recovery circuit for this endpoint (Issue #999). */
+  recovery: EndpointRecoveryTracker;
   networkVerifiedAt: number;
 }
 
@@ -56,9 +81,7 @@ function makeEndpoint(url: string): EndpointState {
   return {
     url,
     server: new SorobanRpc.Server(url),
-    state: 'closed',
-    failureTimes: [],
-    openedAt: null,
+    recovery: makeRecoveryTracker(),
     networkVerifiedAt: 0,
   };
 }
@@ -92,55 +115,38 @@ async function verifyNetwork(ep: EndpointState): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Circuit-breaker logic
+// Circuit-breaker logic (delegated to EndpointRecoveryTracker)
 // ---------------------------------------------------------------------------
 
-function pruneOldFailures(ep: EndpointState): void {
-  const cutoff = Date.now() - FAILURE_WINDOW_MS;
-  ep.failureTimes = ep.failureTimes.filter((t) => t >= cutoff);
-}
-
 function recordSuccess(ep: EndpointState): void {
-  ep.failureTimes = [];
-  if (ep.state !== 'closed') {
-    logger.info({ rpcUrl: safeEndpointLabel(ep.url), previousState: ep.state }, 'RPC circuit closed — endpoint recovered');
+  const outcome = ep.recovery.recordSuccess();
+  if (outcome.recovered) {
+    logger.info({ rpcUrl: safeEndpointLabel(ep.url) }, 'RPC circuit closed — endpoint sustained recovery');
   }
-  ep.state = 'closed';
-  ep.openedAt = null;
 }
 
 function recordFailure(ep: EndpointState): void {
-  const now = Date.now();
-  ep.failureTimes.push(now);
-  pruneOldFailures(ep);
-
-  if (ep.failureTimes.length >= FAILURE_THRESHOLD && ep.state === 'closed') {
-    ep.state = 'open';
-    ep.openedAt = now;
+  const outcome = ep.recovery.recordFailure();
+  if (outcome.opened) {
+    const snap = ep.recovery.snapshot();
     logger.warn(
       {
         rpcUrl: safeEndpointLabel(ep.url),
-        failures: ep.failureTimes.length,
+        failures: snap.recentFailures,
         windowMs: FAILURE_WINDOW_MS,
       },
-      `RPC circuit opened — ${ep.failureTimes.length} failures in ${FAILURE_WINDOW_MS}ms`,
+      'RPC circuit opened — endpoint failed or broke a recovery streak',
     );
   }
 }
 
 function isAvailable(ep: EndpointState): boolean {
-  if (ep.state === 'closed') return true;
-  if (ep.state === 'open') {
-    const elapsed = Date.now() - (ep.openedAt ?? 0);
-    if (elapsed >= RESET_INTERVAL_MS) {
-      ep.state = 'half-open';
-      logger.info({ rpcUrl: safeEndpointLabel(ep.url), elapsedMs: elapsed }, 'RPC circuit half-open — probing primary');
-      return true;
-    }
-    return false;
+  const before = ep.recovery.getState();
+  const available = ep.recovery.isAvailable();
+  if (before === 'open' && available) {
+    logger.info({ rpcUrl: safeEndpointLabel(ep.url) }, 'RPC circuit half-open — probing primary');
   }
-  // half-open: allow one probe
-  return true;
+  return available;
 }
 
 // ---------------------------------------------------------------------------
@@ -212,7 +218,6 @@ async function timedCall<T>(
 
 /** Returns the primary server. Fallback is only available through rpcCall. */
 export function getActiveEndpoint(): { server: SorobanRpc.Server; endpoint: string } {
-  pruneOldFailures(primary);
   return { server: primary.server, endpoint: primary.url };
 }
 
@@ -225,8 +230,6 @@ export async function rpcCall<T>(
   fn: (server: SorobanRpc.Server) => Promise<T>,
   options: { retryOnFallback?: boolean; onFallback?: () => void } = {},
 ): Promise<T> {
-  pruneOldFailures(primary);
-
   if (isAvailable(primary)) {
     try {
       return await timedCall(primary, fn);
@@ -261,13 +264,33 @@ export function getRpcServer(): SorobanRpc.Server {
 
 /** Exposes internal circuit state for health endpoints. */
 export function getRpcCircuitStatus(): {
-  primary: { url: string; state: CircuitState; recentFailures: number };
-  fallback: { url: string; state: CircuitState; recentFailures: number } | null;
+  primary: {
+    url: string;
+    state: CircuitState;
+    recentFailures: number;
+    consecutiveSuccesses: number;
+    recoverySuccessThreshold: number;
+  };
+  fallback: {
+    url: string;
+    state: CircuitState;
+    recentFailures: number;
+    consecutiveSuccesses: number;
+    recoverySuccessThreshold: number;
+  } | null;
 } {
-  pruneOldFailures(primary);
-  if (fallback) pruneOldFailures(fallback);
+  const summarize = (ep: EndpointState) => {
+    const snap = ep.recovery.snapshot();
+    return {
+      url: safeEndpointLabel(ep.url),
+      state: snap.state,
+      recentFailures: snap.recentFailures,
+      consecutiveSuccesses: snap.consecutiveSuccesses,
+      recoverySuccessThreshold: snap.recoverySuccessThreshold,
+    };
+  };
   return {
-    primary: { url: safeEndpointLabel(primary.url), state: primary.state, recentFailures: primary.failureTimes.length },
-    fallback: fallback ? { url: safeEndpointLabel(fallback.url), state: fallback.state, recentFailures: fallback.failureTimes.length } : null,
+    primary: summarize(primary),
+    fallback: fallback ? summarize(fallback) : null,
   };
 }

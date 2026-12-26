@@ -14,6 +14,7 @@
  *   ✓ Successful restoration reruns simulation (via executeDepositAfterRestore).
  */
 
+import { stellarConfig } from '@/lib/stellarConfig';
 import React from 'react';
 import { AlertTriangle, X, ArchiveRestore, ExternalLink } from 'lucide-react';
 import type { RestoreRequirement } from '@/lib/vaultHelpers';
@@ -121,7 +122,7 @@ export function RestoreFootprintModal({
           </div>
           <div className="flex justify-between text-slate-400">
             <span>Network:</span>
-            <span className="text-white">Stellar Testnet</span>
+            <span className="text-white">{stellarConfig.label}</span>
           </div>
         </div>
 
