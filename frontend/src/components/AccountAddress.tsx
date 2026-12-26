@@ -16,7 +16,12 @@ import { useState } from 'react';
  * The `data-address` attribute carries the raw identifier (no control
  * characters) so automated tests can retrieve the undecorated value.
  */
-function IsolatedAddress({ address }: { address: string }) {
+export function formatWalletAddress(address: string, abbreviate = false): string {
+  if (!abbreviate || address.length <= 12) return address;
+  return `${address.slice(0, 6)}…${address.slice(-6)}`;
+}
+
+function IsolatedAddress({ address, abbreviate = false }: { address: string; abbreviate?: boolean }) {
   // LTR embedding markers keep the character order intact in every locale.
   const ltrEmbedStart = '\u202A';
   const ltrEmbedEnd = '\u202C';
@@ -27,13 +32,19 @@ function IsolatedAddress({ address }: { address: string }) {
       data-address={address}
     >
       {ltrEmbedStart}
-      {address}
+      {formatWalletAddress(address, abbreviate)}
       {ltrEmbedEnd}
     </bdi>
   );
 }
 
-export function AccountAddress({ address }: { address: string }) {
+export function AccountAddress({
+  address,
+  abbreviate = false,
+}: {
+  address: string;
+  abbreviate?: boolean;
+}) {
   const [status, setStatus] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
 
   async function copyAddress() {
@@ -51,7 +62,7 @@ export function AccountAddress({ address }: { address: string }) {
   return (
     <div>
       <p className="select-all break-all font-mono text-slate-400">
-        <IsolatedAddress address={address} />
+        <IsolatedAddress address={address} abbreviate={abbreviate} />
       </p>
       <button
         type="button"
