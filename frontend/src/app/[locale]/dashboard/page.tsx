@@ -32,7 +32,7 @@ export default function DashboardViewPage() {
 }
 
 function Portfolio({ publicKey, network }: { publicKey: string; network: string }) {
-  const { data, isLoading, error } = usePortfolio(publicKey, network);
+  const { data, isLoading, error, history } = usePortfolio(publicKey, network);
   const { vaultState, earnings, chartData, transactions } = data;
   const [modalType, setModalType] = useState<'deposit' | 'withdraw'>('deposit');
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
@@ -83,7 +83,11 @@ function Portfolio({ publicKey, network }: { publicKey: string; network: string 
 
         <section aria-labelledby="history-heading" className="space-y-4">
           <h2 id="history-heading" className="text-xl font-bold text-white">Recent Transactions</h2>
-          <TransactionHistory transactions={transactions} />
+          <TransactionHistory
+            transactions={transactions}
+            hasMore={history.status === 'more' || history.status === 'loading' || history.status === 'error'}
+            onLoadMore={history.loadMore}
+          />
         </section>
       </main>
 
