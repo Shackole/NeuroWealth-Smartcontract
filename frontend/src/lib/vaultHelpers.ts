@@ -24,6 +24,8 @@ import { signWithFreighter } from '@/lib/freighter';
 import type { Strategy } from '@/lib/depositSchema';
 export { translateVaultError as humanizeError } from '@/lib/vaultErrors';
 
+import { getServer, NETWORK_PASSPHRASE, VAULT_CONTRACT_ID, requireVaultNetwork } from './vaultNetwork';
+
 export const DECIMAL_PLACES = 7;
 export const STROOP = 10 ** DECIMAL_PLACES; // 1 USDC in raw units
 
@@ -55,12 +57,6 @@ export function strategyToSymbol(strategy: Strategy): string {
 
 // ─── Soroban RPC server ───────────────────────────────────────────────────────
 
-function getServer() {
-  return new SorobanRpc.Server(RPC_URL, {
-    allowHttp: RPC_URL.startsWith('http://'),
-  });
-}
-
 function getContract() {
   return new Contract(VAULT_CONTRACT_ID);
 }
@@ -85,6 +81,7 @@ export async function fetchUsdcWalletBalance(publicKey: string): Promise<number>
 
   try {
     const server = getServer();
+    await requireVaultNetwork();
     const account = await server.getAccount(publicKey);
 
     const usdcContract = new Contract(usdcTokenId);
@@ -159,6 +156,7 @@ export async function previewDepositToShares(
   const contract = getContract();
   const rawAmount = toRawUnits(amountUsdc);
 
+  await requireVaultNetwork();
   const account = await server.getAccount(publicKey);
   const tx = new TransactionBuilder(account, {
     fee: '100',
@@ -189,6 +187,7 @@ export async function previewDepositToShares(
 /** Simulate preview_withdraw against Soroban and return shares to be burned. */
 export async function previewWithdrawShares(publicKey: string, units: bigint): Promise<bigint> {
   const server = getServer();
+  await requireVaultNetwork();
   const account = await server.getAccount(publicKey);
   const tx = new TransactionBuilder(account, {
     fee: '100',
@@ -222,6 +221,7 @@ async function buildAndSignTx(
   operation: ReturnType<Contract['call']>,
 ): Promise<string> {
   const server = getServer();
+  await requireVaultNetwork();
   const account = await server.getAccount(publicKey);
 
   const tx = new TransactionBuilder(account, {
@@ -259,6 +259,7 @@ async function submitAndConfirm(signedXdr: string): Promise<string> {
   const { Transaction } = await import('@stellar/stellar-sdk');
   const tx = new Transaction(signedXdr, NETWORK_PASSPHRASE);
 
+  await requireVaultNetwork();
   const sendResp = await server.sendTransaction(tx);
 
   if (sendResp.status === 'ERROR') {

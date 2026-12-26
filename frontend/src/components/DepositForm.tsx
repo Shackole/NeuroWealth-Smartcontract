@@ -366,7 +366,12 @@ const SigningProgress: React.FC<SigningProgressProps> = ({ step }) => (
 
 type FormView = 'form' | 'signing' | 'success' | 'error';
 
-export const DepositForm: React.FC<DepositFormProps> = ({
+export const DepositForm: React.FC<DepositFormProps> = (props) => {
+  const network = useWalletStore((state) => state.network);
+  return <NetworkDepositForm key={network} {...props} />;
+};
+
+const NetworkDepositForm: React.FC<DepositFormProps> = ({
   isOpen,
   onClose,
   userPublicKey,
