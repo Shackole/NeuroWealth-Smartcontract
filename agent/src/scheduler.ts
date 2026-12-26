@@ -197,6 +197,8 @@ export class RebalanceScheduler {
   private circuitBreakerTripped = false;
   private jobCounter = 0;
   private lastRunAt: number | null = null;
+  /** Next cadence boundary for scheduled work, advanced past clock jumps. */
+  private nextScheduledAt: number | null = null;
   private lastMissedCheckAt: number | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private readonly replicaId: string;
@@ -293,14 +295,20 @@ export class RebalanceScheduler {
     // jobs when one is already queued (e.g. manually enqueued or carried
     // over from a previous partial tick).
     const hasPendingScheduled = this.queue.some((j) => j.trigger === 'scheduled');
+    if (this.nextScheduledAt === null && this.lastRunAt !== null) {
+      this.nextScheduledAt = this.lastRunAt + INTERVAL_MS[this.config.interval];
+    }
     if (
       !hasPendingScheduled &&
-      (this.lastRunAt === null ||
-        now - this.lastRunAt >= INTERVAL_MS[this.config.interval])
+      (this.nextScheduledAt === null || now >= this.nextScheduledAt)
     ) {
       // Only the replica that owns the interval lease may emit the job.
       if (await this.acquireLease(now)) {
-        this.enqueue('scheduled');
+        const dueAt = this.nextScheduledAt ?? now;
+        this.enqueue('scheduled', dueAt);
+        const intervalMs = INTERVAL_MS[this.config.interval];
+        const overdueIntervals = Math.floor((now - dueAt) / intervalMs) + 1;
+        this.nextScheduledAt = dueAt + overdueIntervals * intervalMs;
       }
     }
 
@@ -406,6 +414,9 @@ export class RebalanceScheduler {
   /** Owner setting: change the rebalance interval at runtime. */
   setInterval(interval: RebalanceInterval): void {
     this.config = { ...this.config, interval };
+    this.nextScheduledAt = this.lastRunAt === null
+      ? null
+      : this.lastRunAt + INTERVAL_MS[interval];
     logger.info({ interval }, 'Rebalance interval updated');
   }
 

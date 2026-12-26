@@ -8,6 +8,39 @@ export interface RpcVaultEvent {
   topic?: unknown;
 }
 
+/**
+ * Thrown when a restored checkpoint ledger exceeds the latest ledger reported
+ * by the connected RPC endpoint. This is a recoverable condition: the endpoint
+ * simply hasn't caught up yet. Polling should pause and retry; persisted state
+ * must not be rewound.
+ */
+export class CheckpointAheadError extends Error {
+  readonly checkpoint: number;
+  readonly latestLedger: number;
+
+  constructor(checkpoint: number, latestLedger: number) {
+    super(
+      `Checkpoint ledger ${checkpoint} is ahead of the connected endpoint's latest ledger ${latestLedger}. ` +
+        'Polling will resume once the endpoint catches up.',
+    );
+    this.name = 'CheckpointAheadError';
+    this.checkpoint = checkpoint;
+    this.latestLedger = latestLedger;
+  }
+}
+
+/**
+ * Returns true when a resolved start ledger is strictly ahead of what the
+ * connected endpoint reports as its latest ledger. Requesting events in that
+ * range would produce an invalid range error; the caller should skip the poll
+ * cycle without touching persisted state.
+ */
+export function checkpointExceedsLedger(startLedger: number, latestLedger: number): boolean {
+  return Number.isSafeInteger(startLedger) &&
+    Number.isSafeInteger(latestLedger) &&
+    startLedger > latestLedger;
+}
+
 export function chooseStartLedger(latestLedger: number, checkpoint?: number | null): number {
   return Number.isSafeInteger(checkpoint) && Number(checkpoint) > 0
     ? Number(checkpoint)

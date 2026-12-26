@@ -116,10 +116,39 @@ adequate network throughput to S3).
 ### Step 1 — Identify the target backup
 
 ```bash
-./scripts/backup/restore-db.sh --list
+TZ=UTC ./scripts/backup/restore-db.sh --list
 ```
 
-This prints all available encrypted backup files in S3 with timestamps.
+Use the listing to [choose a restore point](#choose-a-restore-point) before validation.
+
+#### Choose a restore point
+
+Use UTC for the incident log, database evidence and listing. The goal is
+the latest consistent snapshot before the **earliest plausible bad commit**,
+which may precede the first alert.
+
+| Evidence | What the time means (UTC) |
+| --- | --- |
+| Filename | [backup-db.sh](../scripts/backup/backup-db.sh) reads the clock before starting `pg_dump`. The name gives a lower bound, assuming synchronized clocks. |
+| Dump log | For a normal run, the consistent snapshot falls between “Starting pg_dump” and “pg_dump complete”. The script records neither the exact snapshot instant nor its WAL position. Retain the log for each key. |
+| [Restore listing](../scripts/backup/restore-db.sh) | S3 last modification time for the encrypted object. Encryption and upload follow the dump. Copying an object can change this time. |
+| `backup-health.json` | `last_backup_at` is written after upload and bucket checks. Match `backup_file` to the key. The beacon is overwritten each run and provides no snapshot history. |
+
+**Fictional incident, 2026-09-27 (UTC).** Audit evidence places the first
+possible corrupt write at 02:05:00Z. Monitoring alerts at 02:12:00Z.
+Three runs have completed by detection.
+
+| Filename time | Dump log interval | Upload complete | Decision |
+| --- | --- | --- | --- |
+| 02:00:01Z | 02:00:02Z–02:03:00Z | 02:06:00Z | Choose this candidate. Even the upper bound precedes the write. |
+| 02:04:30Z | 02:04:31Z–02:05:30Z | 02:07:00Z | Set aside. The interval crosses the cutoff despite the early name. |
+| 02:08:00Z | 02:08:01Z–02:09:00Z | 02:10:00Z | Reject the newest completed backup. Its snapshot follows the write. |
+
+Use the first row’s filename in Step 2. If logs are missing or clock skew
+could cross the cutoff, seek an earlier verifiable dump or use PITR with
+a verified clean target. Restore in isolation first. Check for a known good
+record and the absence of the corrupt change, then account for legitimate
+writes lost since the snapshot before approving cutover.
 Choose the most recent backup before the incident.
 
 ### Step 2 — Dry-run validation (recommended)

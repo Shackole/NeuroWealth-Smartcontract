@@ -10,6 +10,8 @@ on:
       - 'scripts/validate-spec.py'
       - 'scripts/vault-error-snapshot.json'
       - 'contract-spec.json'
+      - 'scripts/spec-changes.py'
+      - '.github/workflows/spec-drift.yml'
 
 jobs:
   spec-drift:
@@ -28,6 +30,12 @@ jobs:
       - name: Generate fresh contract spec
         run: |
           python3 scripts/generate-spec.py
+
+      - name: Summarize function changes
+        continue-on-error: true
+        run: |
+          git show HEAD:contract-spec.json > "$RUNNER_TEMP/committed.json"
+          python3 scripts/spec-changes.py "$RUNNER_TEMP/committed.json" contract-spec.json >> "$GITHUB_STEP_SUMMARY"
 
       - name: Validate spec
         run: |

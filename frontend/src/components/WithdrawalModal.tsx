@@ -1,5 +1,7 @@
 'use client';
 
+import { formatUnitsToAmount, parseAmountToUnits } from '@/lib/amountCodec';
+import { previewWithdrawShares } from '@/lib/vaultHelpers';
 import { AssetAmountInput } from '@/components/AssetAmountInput';
 
 import React, { useState, useCallback } from 'react';
@@ -12,54 +14,55 @@ import {
   ShieldAlert,
   Banknote,
 } from 'lucide-react';
-import { signWithFreighter } from '@/lib/freighter';
+import { getExplorerUrl } from '@/lib/explorer';
 
 interface WithdrawalModalProps {
   isOpen: boolean;
   onClose: () => void;
   userPublicKey: string | null;
-  /** Current USDC balance (display value) */
-  balance: number;
-  /** Current exchange rate: USDC per share */
-  exchangeRate: number;
+  /** Exact USDC decimal string with at most seven fractional digits */
+  balance: string;
   /** Whether the vault is currently paused */
   isPaused?: boolean;
-  /** Called on success so the dashboard can refresh balance immediately (optimistic update) */
-  onSuccess?: (newBalance: number) => void;
+  /** Called on success so the dashboard can refresh balance immediately */
+  onSuccess?: (newBalance: string) => void;
 }
 
-type Step = 'input' | 'preview' | 'processing' | 'success' | 'error';
+function readUnits(value: string): bigint {
+  try {
+    return parseAmountToUnits(value);
+  } catch {
+    return 0n;
+  }
+}
 
-export const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
-  isOpen,
+type Step = 'previewing' | 'input' | 'preview' | 'processing' | 'success' | 'error';
+
+export const WithdrawalModal: React.FC<WithdrawalModalProps> = (props) =>
+  props.isOpen ? <WithdrawalForm key={props.userPublicKey} {...props} /> : null;
+
+const WithdrawalForm: React.FC<WithdrawalModalProps> = ({
   onClose,
   userPublicKey,
   balance,
-  exchangeRate,
   isPaused = false,
   onSuccess,
 }) => {
   const [step, setStep] = useState<Step>('input');
   const [amount, setAmount] = useState<string>('');
   const [isWithdrawAll, setIsWithdrawAll] = useState(false);
-  const [previewShares, setPreviewShares] = useState<number>(0);
+  const [previewShares, setPreviewShares] = useState(0n);
   const [txHash, setTxHash] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string>('');
 
-  if (!isOpen) return null;
-
-  const numAmount = isWithdrawAll ? balance : parseFloat(amount) || 0;
-
-  // preview_withdraw: shares burned = amount / exchangeRate (ceiling division)
-  // ERC-4626 convention: shares burned round UP to protect the vault
-  const estimatedSharesToBurn =
-    exchangeRate > 0 ? Math.ceil((numAmount / exchangeRate) * 1e7) / 1e7 : 0;
-
-  const isValidAmount = numAmount > 0 && numAmount <= balance;
+  const available = readUnits(balance);
+  const units = readUnits(amount);
+  const isValidAmount = units > 0n && units <= available && (!isWithdrawAll || units === available);
+  const canProceed = Boolean(userPublicKey) && !isPaused && isValidAmount;
 
   const handleWithdrawAll = () => {
     setIsWithdrawAll(true);
-    setAmount(balance.toFixed(7));
+    setAmount(formatUnitsToAmount(available));
   };
 
   const handleAmountChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -67,17 +70,21 @@ export const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
     setAmount(e.target.value);
   };
 
-  /** Step 1 → 2: compute share preview then show confirmation screen */
-  const handlePreview = useCallback(async () => {
-    if (!isValidAmount) return;
-    // In production: call vault.preview_withdraw(amount_in_stroops) via RPC simulation
-    setPreviewShares(estimatedSharesToBurn);
-    setStep('preview');
-  }, [isValidAmount, estimatedSharesToBurn]);
+  const handlePreview = async () => {
+    if (!canProceed || !userPublicKey) return;
+    setStep('previewing');
+    try {
+      setPreviewShares(await previewWithdrawShares(userPublicKey, units));
+      setStep('preview');
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : 'Could not preview this withdrawal.');
+      setStep('error');
+    }
+  };
 
   /** Step 2 → 3 → success/error: sign and submit */
   const handleConfirm = useCallback(async () => {
-    if (!userPublicKey) return;
+    if (!userPublicKey || !canProceed) return;
 
     setStep('processing');
     setErrorMsg('');
@@ -99,23 +106,28 @@ export const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
       setTxHash(hash);
 
       // Optimistic dashboard update: reflect new balance immediately
-      const newBalance = Math.max(0, balance - numAmount);
+      const newBalance = formatUnitsToAmount(available >= units ? available - units : 0n);
       onSuccess?.(newBalance);
 
       setStep('success');
+      if (newBalance !== null) {
+        try {
+          onSuccess?.(newBalance);
+        } catch (error) {
+          console.error('Could not refresh the confirmed balance', error);
+        }
+      }
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Transaction failed. Please try again.';
-      console.error('Withdrawal failed:', err);
-      setErrorMsg(message);
+      setErrorMsg(translateVaultError(err));
       setStep('error');
     }
-  }, [userPublicKey, isWithdrawAll, numAmount, balance, onSuccess]);
+  }, [userPublicKey, isWithdrawAll, units, available, canProceed, onSuccess]);
 
   const handleClose = () => {
     setStep('input');
     setAmount('');
     setIsWithdrawAll(false);
-    setPreviewShares(0);
+    setPreviewShares(0n);
     setTxHash('');
     setErrorMsg('');
     onClose();
@@ -130,7 +142,7 @@ export const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
     >
       <div className="glass-panel w-full max-w-md rounded-2xl p-6 relative border border-slate-700 shadow-2xl animate-in fade-in zoom-in duration-200">
         {/* Close button — hidden during processing to prevent accidental close */}
-        {step !== 'processing' && (
+        {step !== 'processing' && step !== 'previewing' && (
           <button
             onClick={handleClose}
             className="absolute top-4 right-4 text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800"
@@ -154,6 +166,8 @@ export const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
           </div>
         )}
 
+        {step === 'previewing' && <p role="status">Fetching the vault share estimate…</p>}
+
         {/* ── INPUT STEP ── */}
         {step === 'input' && (
           <>
@@ -170,7 +184,7 @@ export const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
             <div className="mb-4">
               <div className="flex justify-between text-xs text-slate-400 mb-1.5 font-medium">
                 <span>Amount (USDC)</span>
-                <span>Available: {balance.toFixed(2)} USDC</span>
+                <span>Available: {formatUnitsToAmount(available)} USDC</span>
               </div>
               <div className="relative">
                 <AssetAmountInput
@@ -178,10 +192,11 @@ export const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
                     setIsWithdrawAll(false);
                     setAmount(value);
                   }}
-                  step="0.01"
+                  decimalText
+                  step="0.0000001"
                   min="0"
                   max={balance}
-                  value={isWithdrawAll ? balance.toFixed(7) : amount}
+                  value={amount}
                   onChange={handleAmountChange}
                   placeholder="0.00"
                   disabled={isPaused}
@@ -191,13 +206,18 @@ export const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
                 <button
                   type="button"
                   onClick={handleWithdrawAll}
-                  disabled={isPaused || balance <= 0}
+                  disabled={isPaused || available <= 0n}
                   className="absolute right-3 top-3 text-xs font-semibold text-indigo-400 hover:text-indigo-300 bg-indigo-500/10 px-2 py-1 rounded transition-colors disabled:opacity-40"
                   aria-label="Withdraw all funds"
                 >
                   Withdraw All
                 </button>
               </div>
+              {amount && !isValidAmount && (
+                <p role="alert" className="mt-2 text-xs text-rose-400">
+                  Enter a positive USDC amount within your balance using up to 7 decimal places.
+                </p>
+              )}
               {isWithdrawAll && (
                 <p className="mt-1 text-xs text-indigo-400">
                   withdraw_all() will be called — burns all your shares at once.
@@ -208,30 +228,20 @@ export const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
             {/* Preview panel */}
             <div className="bg-slate-900/80 p-3 rounded-xl border border-slate-800 text-xs space-y-2 mb-6 font-mono text-slate-300">
               <div className="flex justify-between">
-                <span className="text-slate-400">Exchange Rate:</span>
-                <span>{exchangeRate.toFixed(4)} USDC / Share</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Est. Shares Burned:</span>
-                <span className="text-indigo-400">
-                  {numAmount > 0 ? estimatedSharesToBurn.toFixed(4) : '—'} NV-SHARES
-                </span>
-              </div>
-              <div className="flex justify-between">
                 <span className="text-slate-400">You Receive:</span>
                 <span className="text-emerald-400">
-                  {numAmount > 0 ? numAmount.toFixed(2) : '—'} USDC
+                  {isValidAmount ? formatUnitsToAmount(units) : '—'} USDC
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-400">Network Fee:</span>
-                <span className="text-slate-400">&lt; 0.00001 XLM</span>
+                <span className="text-slate-400">Review in Freighter</span>
               </div>
             </div>
 
             <button
               onClick={handlePreview}
-              disabled={isPaused || !isValidAmount}
+              disabled={!canProceed}
               className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-indigo-500 to-violet-600 hover:from-indigo-400 hover:to-violet-500 text-white font-bold py-3.5 rounded-xl transition-all shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Banknote size={18} />
@@ -263,19 +273,19 @@ export const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
               <div className="flex justify-between">
                 <span className="text-slate-400">USDC to Receive:</span>
                 <span className="text-emerald-400 font-semibold font-mono">
-                  {numAmount.toFixed(6)} USDC
+                  {formatUnitsToAmount(units)} USDC
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-400">Shares to Burn:</span>
+                <span className="text-slate-400">Estimated Shares to Burn:</span>
                 <span className="text-indigo-400 font-semibold font-mono">
-                  {previewShares.toFixed(6)} NV-SHARES
+                  {formatUnitsToAmount(previewShares)} NV-SHARES
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-400">Remaining Balance:</span>
+                <span className="text-slate-400">Estimated Remaining Balance:</span>
                 <span className="text-white font-mono">
-                  {Math.max(0, balance - numAmount).toFixed(6)} USDC
+                  {formatUnitsToAmount(available >= units ? available - units : 0n)} USDC
                 </span>
               </div>
               <hr className="border-slate-700" />
@@ -284,7 +294,7 @@ export const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
                 <span className="text-slate-300 font-mono text-xs">
                   {isWithdrawAll
                     ? 'withdraw_all(user)'
-                    : `withdraw(user, ${Math.round(numAmount * 1e7)})`}
+                    : `withdraw(user, ${units})`}
                 </span>
               </div>
             </div>
@@ -297,6 +307,7 @@ export const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
                 Back
               </button>
               <button
+                disabled={!canProceed}
                 onClick={handleConfirm}
                 className="flex-1 py-3 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 hover:from-indigo-400 hover:to-violet-500 text-white font-bold transition-all shadow-lg"
               >
@@ -316,7 +327,7 @@ export const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
             <p className="text-sm text-slate-400">
               Signing transaction and waiting for Stellar ledger confirmation…
             </p>
-            <p className="text-xs text-indigo-400 mt-3">~3-5 seconds on Stellar Network</p>
+
           </div>
         )}
 
@@ -328,14 +339,16 @@ export const WithdrawalModal: React.FC<WithdrawalModalProps> = ({
             </div>
             <h3 className="text-xl font-bold text-white mb-2">Withdrawal Successful!</h3>
             <p className="text-sm text-slate-400 mb-1">
-              <span className="text-emerald-400 font-semibold">{numAmount.toFixed(2)} USDC</span>{' '}
+              <span className="text-emerald-400 font-semibold">{formatUnitsToAmount(units)} USDC</span>{' '}
               sent to your wallet
             </p>
             <p className="text-xs text-slate-500 mb-1 font-mono">
-              {txHash.substring(0, 14)}…{txHash.substring(txHash.length - 10)}
+              {explorer ? (
+                <a href={explorer} target="_blank" rel="noopener noreferrer">View on Stellar Expert</a>
+              ) : <span className="break-all">{txHash}</span>}
             </p>
             <p className="text-xs text-emerald-400 bg-emerald-500/10 py-2 px-3 rounded-lg border border-emerald-500/20 mb-6">
-              Confirmed in ~3.8 seconds on Stellar Network
+              Confirmed on Stellar Network
             </p>
             <button
               onClick={handleClose}

@@ -17,11 +17,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Audit Cargo.lock for high and critical advisories
-        uses: rustsec/audit-check@v2.0.0
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          working-directory: neurowealth-vault
+      - uses: taiki-e/install-action@cargo-audit
+      - name: Classify RustSec report
+        working-directory: neurowealth-vault
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/audit_result.py" cargo
 
   npm-audit:
     name: npm audit (${{ matrix.directory }})
@@ -47,4 +46,4 @@ jobs:
       - name: Install locked dependencies
         run: npm ci --ignore-scripts
       - name: Fail on high or critical vulnerabilities
-        run: npm audit --audit-level=high
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/audit_result.py" npm

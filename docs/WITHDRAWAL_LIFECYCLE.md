@@ -1,5 +1,7 @@
 # Withdrawal lifecycle and low-liquidity behavior
 
+For support triage, [match a screen to its evidence](#withdrawal-screen-evidence).
+
 This describes the contract entrypoints in
 `neurowealth-vault/contracts/vault/src/lib.rs`. The contract has no user
 withdrawal request queue: `withdraw`, `withdraw_all`, and
@@ -64,3 +66,41 @@ dispatches withdrawals proportionally against the live Blend and DEX balances.
 The older [`PARTIAL_WITHDRAWAL_BEHAVIOR.md`](PARTIAL_WITHDRAWAL_BEHAVIOR.md)
 describes the original single-protocol paths; this document covers the current
 multi-protocol and emergency paths as well.
+
+## Withdrawal screen evidence
+
+First identify the screen. These components take different paths.
+
+- The [withdraw page](../frontend/src/app/%5Blocale%5D/withdraw/page.tsx#L47)
+  moves from review to “Withdrawal Processed!” by changing browser history
+  and local state. Its balance is hardcoded. No transaction is sent.
+- [WithdrawalModal](../frontend/src/components/WithdrawalModal.tsx#L78)
+  asks Freighter to sign mock XDR. After signing it simulates confirmation
+  with a timer, a random `0x` identifier and an optimistic balance update.
+  None can establish settlement.
+- [WithdrawForm](../frontend/src/components/WithdrawForm.tsx#L38) shows
+  [“Withdrawal Successful!”](../frontend/src/components/WithdrawForm.tsx#L163)
+  when either [HTTP helper](../frontend/src/lib/contract.ts#L30) returns
+  `success` and a hash. It does not check the optional `status`. A
+  `submitted` response can therefore produce this message.
+
+Use the [shared progress component](../frontend/src/components/TransactionProgress.tsx#L162)
+labels below to classify evidence. The [RPC helper](../frontend/src/lib/vaultHelpers.ts#L235)
+illustrates signing and polling for deposits. The withdrawal screens above
+do not automatically perform that sequence.
+
+| Visible stage | Evidence and next transition |
+| --- | --- |
+| [Review Transaction](../frontend/src/lib/transactionProgress.ts#L162) | Draft amount and estimated burn only. Editing changes the draft. Approval opens signing. |
+| [Signature Requested](../frontend/src/lib/transactionProgress.ts#L192) | A wallet prompt awaits authorization. Explicit rejection before send ends this attempt without broadcast. A signature alone permits submission. |
+| [Broadcasting to Stellar](../frontend/src/lib/transactionProgress.ts#L224) | [sendTransaction](../frontend/src/lib/vaultHelpers.ts#L261) can return an explicit submission error. Otherwise preserve the hash for polling. A lost response leaves delivery uncertain. |
+| [Confirming on Ledger](../frontend/src/lib/transactionProgress.ts#L256) | Query the matching network by hash. [NOT_FOUND](../frontend/src/lib/vaultHelpers.ts#L274) during polling leaves the outcome open. |
+| [Confirmation Delayed](../frontend/src/lib/transactionProgress.ts#L289) | A timeout after sending is unknown confirmation. Keep checking the original hash or reconcile account history if missing. Avoid resubmission. |
+| [Transaction Failed](../frontend/src/lib/transactionProgress.ts#L353) | Identify the failing stage. RPC `FAILED` means ledger inclusion with failed execution and no settled withdrawal. Wallet rejection occurred earlier. A generic error alone cannot distinguish them. |
+| [Ledger Confirmed](../frontend/src/lib/transactionProgress.ts#L321) | Require a matching successful ledger result, hash and ledger sequence. Inspect the vault's [withdrawal event](../neurowealth-vault/contracts/vault/src/lib.rs#L2844) for actual payment and burned shares. Success allows partial payment. |
+
+[Explorer links](../frontend/src/lib/explorer.ts#L9) work as soon as a real
+64-character hexadecimal transaction hash and supported network (public or
+testnet) are known, even while confirmation is pending. Retrieve the full
+hash from the response. A shortened label or mock identifier cannot be used.
+An empty explorer result can reflect indexing delay.

@@ -29,6 +29,7 @@ export async function queryNotificationBatch(
 export interface AlertRule {
     name: string;
     description: string;
+    observes?: (event: DecodedVaultEvent) => boolean;
     check: (event: any, state: any) => boolean;
     severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 }
@@ -52,6 +53,7 @@ export const alertRules: AlertRule[] = [
     {
         name: 'TVL_ANOMALY',
         description: 'Sudden drop in TVL detected.',
+        observes: event => event.type === 'withdraw' && event.amount !== undefined,
         check: (event, state) => {
             return event.type === 'withdraw' && event.amount > state.totalAssets * 0.2;
         },
@@ -60,6 +62,7 @@ export const alertRules: AlertRule[] = [
     {
         name: 'LARGE_WITHDRAWAL',
         description: 'Large withdrawal detected.',
+        observes: event => event.type === 'withdraw' && event.amount !== undefined,
         check: (event, state) => {
             return event.type === 'withdraw' && event.amount > 100000;
         },
@@ -67,6 +70,7 @@ export const alertRules: AlertRule[] = [
     },
     {
         name: 'AUTH_FAILURE',
+        observes: event => event.type === 'auth_failure' || event.type === 'auth_success',
         description: 'Authentication failure on vault operations.',
         check: (event, state) => {
             return event.type === 'auth_failure';
@@ -90,6 +94,8 @@ function formatAddress(event: DecodedVaultEvent): string {
     return event.address ?? 'unknown address';
 }
 
+const activeAlerts = new Set<string>();
+
 export async function processEventForAlerts(event: DecodedVaultEvent) {
     // Isolate malformed events: surface them as an observable alert instead of
     // letting them crash ingestion or corrupt other alerts.
@@ -110,25 +116,37 @@ export async function processEventForAlerts(event: DecodedVaultEvent) {
     const state = { totalAssets: 1000000 };
 
     for (const rule of alertRules) {
-        if (rule.check(event, state)) {
+        if (rule.observes && !rule.observes(event)) continue;
+        const firing = rule.check(event, state);
+        // Anonymous events cannot reliably identify a previous incident.
+        if (!event.address) {
+            if (firing) await triggerAlert(rule, event);
+            continue;
+        }
+        const key = JSON.stringify([rule.name, event.address]);
+        if (firing) {
+            if (activeAlerts.has(key)) continue;
+            activeAlerts.add(key);
             await triggerAlert(rule, event);
+        } else if (activeAlerts.delete(key)) {
+            await triggerAlert({ ...rule, description: 'Condition cleared.' }, event, true);
         }
     }
 }
 
-async function triggerAlert(rule: AlertRule, event: DecodedVaultEvent) {
+async function triggerAlert(rule: AlertRule, event: DecodedVaultEvent, recovered = false) {
     const detail =
         event.type === 'deposit' || event.type === 'withdraw'
             ? ` amount=${formatAmount(event)} address=${formatAddress(event)}`
-            : '';
-    console.log(`[ALERT] [${rule.severity}] ${rule.name}: ${rule.description}${detail}`);
+            : event.address ? ` address=${event.address}` : '';
+    console.log(`[${recovered ? 'RECOVERY' : 'ALERT'}] [${rule.severity}] ${rule.name}: ${rule.description}${detail}`);
 
     // Mock channel notifications
     await sendEmailAlert(rule, event);
     await sendTelegramAlert(rule, event);
     await sendDiscordAlert(rule, event);
 
-    if (rule.severity === 'CRITICAL') {
+    if (!recovered && rule.severity === 'CRITICAL') {
         await sendPagerDutyAlert(rule, event);
     }
 }

@@ -13,6 +13,13 @@ permissions:
 
 jobs:
   previous-schema-upgrade:
+    name: Upgrade legacy rows (${{ matrix.fixture }})
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [nullable-zero, maximum-assets]
+    env:
+      LEGACY_CASE: ${{ matrix.fixture }}
     runs-on: ubuntu-latest
     services:
       postgres:

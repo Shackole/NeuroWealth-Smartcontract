@@ -1,5 +1,6 @@
 'use client';
 
+import { stellarConfig } from '@/lib/stellarConfig';
 import { AssetAmountInput } from '@/components/AssetAmountInput';
 
 import React, { useState, useEffect, useCallback } from 'react';
@@ -64,7 +65,7 @@ export const ActionModal: React.FC<ActionModalProps> = ({
 
   if (!isOpen) return null;
 
-  const numAmount = parseFloat(amount) || 0;
+  const numAmount = canonicalValue ?? 0;
   const estimatedShares = (numAmount / exchangeRate).toFixed(4);
 
   // Deposit is disabled if TVL cap is reached or user personal cap is reached
@@ -138,6 +139,20 @@ export const ActionModal: React.FC<ActionModalProps> = ({
     fetchVaultCapState(userPublicKey ?? undefined)
       .then((d) => setCapData(d))
       .finally(() => setCapLoading(false));
+  };
+
+  const currentContext: Partial<TransactionContext> = {
+    operation: type,
+    assetSymbol: 'USDC',
+    amount: numAmount,
+    sharesEstimate: parseFloat(estimatedShares),
+    sharesSymbol: 'NV-SHARES',
+    networkFee: '< 0.00001 XLM',
+    networkName: stellarConfig.label,
+    userPublicKey: userPublicKey || '',
+    txHash: txHash || undefined,
+    ledgerSequence: ledgerSeq,
+    errorMessage: errorMessage,
   };
 
   // ── Inner form content ────────────────────────────────────────────────────

@@ -44,20 +44,18 @@ echo "Restoring into isolated database $database_host/$database_name"
 pg_restore --no-password --exit-on-error --no-owner --no-privileges \
   --clean --if-exists --single-transaction --dbname="$STAGING_DATABASE_URL" "$plain_dump"
 
-echo 'Checking required relations, validated constraints, and row counts'
+scripts_dir="$(dirname "$0")"
+summary="critical table count comparison failed"
+psql "$STAGING_DATABASE_URL" -XqAtw -v ON_ERROR_STOP=1 \
+  -f "$scripts_dir/critical-counts.sql" > "$tmpdir/restored.json"
+python3 "$scripts_dir/compare-counts.py" "$STAGING_BACKUP_PATH.counts.json" \
+  "$tmpdir/restored.json" > "${RESTORE_REPORT_PATH%.json}.counts.json"
+
+summary="integrity checks or reconciliation failed"
 psql "$STAGING_DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
 DO $$
-DECLARE missing_tables TEXT;
 DECLARE invalid_constraints BIGINT;
 BEGIN
-  SELECT string_agg(required.table_name, ', ')
-    INTO missing_tables
-    FROM (VALUES ('users'), ('transactions'), ('rebalances'), ('apy_snapshots'), ('audit_logs')) AS required(table_name)
-    WHERE to_regclass('public.' || required.table_name) IS NULL;
-  IF missing_tables IS NOT NULL THEN
-    RAISE EXCEPTION 'required tables missing: %', missing_tables;
-  END IF;
-
   SELECT COUNT(*) INTO invalid_constraints
     FROM pg_constraint
     WHERE connamespace = 'public'::regnamespace AND NOT convalidated;
@@ -70,12 +68,6 @@ BEGIN
   END IF;
 END $$;
 
-SELECT 'users=' || COUNT(*) FROM users;
-SELECT 'transactions=' || COUNT(*) FROM transactions;
-SELECT 'rebalances=' || COUNT(*) FROM rebalances;
-SELECT 'apy_snapshots=' || COUNT(*) FROM apy_snapshots;
-SELECT 'audit_logs=' || COUNT(*) FROM audit_logs;
-SELECT 'confirmed_transactions=' || COUNT(*) FROM transactions WHERE status = 'confirmed';
 SQL
 
 if [[ -n "${STELLAR_HORIZON_URL:-}" ]]; then

@@ -20,7 +20,21 @@ jobs:
       - uses: actions/checkout@v7
       - name: Validate documented deployment fixtures
         run: |
+          wasm="$RUNNER_TEMP/vault.wasm"
+          printf '\0asm\1\0\0\0' > "$wasm"
           for environment in staging production; do
             bash scripts/verify-deployment.sh --manifest "docs/fixtures/deployment/$environment.json" \
-              --environment "$environment"
+              --environment "$environment" --wasm "$wasm"
+          done
+      - name: Reject a changed byte and a missing artifact
+        run: |
+          wasm="$RUNNER_TEMP/vault.wasm"
+          printf '\0asm\2\0\0\0' > "$wasm"
+          for reason in 'does not match' 'missing artifact'; do
+            if bash scripts/verify-deployment.sh --manifest docs/fixtures/deployment/staging.json \
+              --environment staging --wasm "$wasm" 2>"$RUNNER_TEMP/error"; then
+              exit 1
+            fi
+            grep -F "staging.json: wasm_sha256" "$RUNNER_TEMP/error" | grep -F "$reason" | grep -F vault.wasm
+            rm -f "$wasm"
           done

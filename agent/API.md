@@ -13,6 +13,9 @@ and `strategyRouter`. Its HTTP routes are:
 | `GET /health/live` | None | Process liveness |
 | `GET /api/agent/strategy-distribution` | None | Latest strategy distribution; 204 before first calculation |
 
+`/health` and `/health/ready` include a `revision` field sourced from
+`RAILWAY_GIT_COMMIT_SHA` or `GITHUB_SHA`; it is `null` when neither is available.
+
 The strategy distribution includes the latest stored APY observation for each
 protocol source. `apyBps` is in basis points and `provenance.observedAt` is the
 original observation time in UTC ISO 8601 format. Snapshot source identifiers

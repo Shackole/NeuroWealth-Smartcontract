@@ -6,6 +6,7 @@ on:
       - 'neurowealth-vault/contracts/vault/**'
       - 'neurowealth-vault/share-math/**'
       - 'neurowealth-vault/Cargo.*'
+      - 'scripts/vault-sizes.py'
       - '.github/workflows/vault-wasm-budget.yml'
   workflow_dispatch:
 
@@ -28,7 +29,25 @@ jobs:
         with:
           workspaces: neurowealth-vault
       - name: Build release vault WASM
-        run: cargo build --locked -p neurowealth-vault --target wasm32v1-none --release
+        run: |
+          archive="$RUNNER_TEMP/stellar.tar.gz"
+          curl -fsSL --retry 3 https://github.com/stellar/stellar-cli/releases/download/v30.1.0/stellar-cli-30.1.0-x86_64-unknown-linux-gnu.tar.gz -o "$archive"
+          echo "3b63e324c205273d06bced9a629b8b797b39bd160c75badfc261cebf0fcba67b  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" stellar
+          "$RUNNER_TEMP/stellar" contract build --locked --package neurowealth-vault --optimize=false
+      - name: Measure release and optimized WASM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binaryen
+          raw=target/wasm32v1-none/release/neurowealth_vault.wasm
+          final="$RUNNER_TEMP/vault.optimized.wasm"
+          wasm-opt --strip-target-features "$raw" -o "$final"
+          python3 ../scripts/vault-sizes.py "$(git rev-parse HEAD)" "$raw" "$final" | tee vault-sizes.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vault-sizes-${{ github.sha }}
+          path: neurowealth-vault/vault-sizes.json
+          if-no-files-found: error
       - name: Record batch deposit budget
         shell: bash
         run: |

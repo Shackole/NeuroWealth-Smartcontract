@@ -3,6 +3,42 @@ export interface QueueJobKey {
   timestamp: number;
 }
 
+export interface QueueTimeRange {
+  startTime?: number;
+  endTime?: number;
+}
+
+export function parseQueueTimeRange(
+  rawStart: unknown,
+  rawEnd: unknown,
+): QueueTimeRange | null {
+  const parseBound = (raw: unknown): number | undefined | null => {
+    if (raw === undefined) return undefined;
+    if (typeof raw !== 'string' || !/^(?:0|[1-9]\d*)$/.test(raw)) return null;
+    const timestamp = Number(raw);
+    return Number.isSafeInteger(timestamp) ? timestamp : null;
+  };
+  const startTime = parseBound(rawStart);
+  const endTime = parseBound(rawEnd);
+  if (startTime === null || endTime === null) return null;
+  if (startTime !== undefined && endTime !== undefined && startTime >= endTime) return null;
+  return {
+    ...(startTime === undefined ? {} : { startTime }),
+    ...(endTime === undefined ? {} : { endTime }),
+  };
+}
+
+/** Applies inclusive start and exclusive end creation-time bounds. */
+export function filterQueueJobsByTime<T extends QueueJobKey>(
+  jobs: readonly T[],
+  range: QueueTimeRange,
+): T[] {
+  return jobs.filter((job) =>
+    (range.startTime === undefined || job.timestamp >= range.startTime) &&
+    (range.endTime === undefined || job.timestamp < range.endTime),
+  );
+}
+
 export function encodeQueueCursor(key: QueueJobKey): string {
   return Buffer.from(JSON.stringify([key.timestamp, key.id])).toString('base64url');
 }

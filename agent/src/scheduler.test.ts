@@ -74,6 +74,25 @@ describe('Rebalance scheduler (Issue #651)', () => {
     assert.strictEqual(executedJobs.length, 2);
   });
 
+  it('coalesces overdue cadence slots after a clock jump and keeps the next cadence boundary', async () => {
+    const now = { t: 1_000_000 };
+    const { scheduler, executedJobs } = makeScheduler([OK], now);
+    assert.equal((await scheduler.tick(now.t)).length, 1);
+
+    now.t += 5 * INTERVAL_MS['4h'];
+    const afterJump = await scheduler.tick(now.t);
+    assert.equal(afterJump.length, 1);
+    assert.equal(executedJobs.length, 2);
+
+    // The coalesced run consumes overdue slots but leaves the next normal
+    // cadence boundary exactly one interval after the jump.
+    now.t += INTERVAL_MS['4h'] - 1;
+    assert.equal((await scheduler.tick(now.t)).length, 0);
+    now.t += 1;
+    assert.equal((await scheduler.tick(now.t)).length, 1);
+    assert.equal(executedJobs.length, 3);
+  });
+
   it('skips scheduled rebalances when gas price is too high', async () => {
     const now = { t: 1_000_000 };
     const { scheduler, alerts, executedJobs } = makeScheduler([OK], now, { gasPrice: 250_000 });

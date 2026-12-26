@@ -22,6 +22,7 @@ Open [http://localhost:3000](http://localhost:3000) to view the application.
 ## Documentation
 - [Metric Calculation Windows & Aggregate Guidelines](docs/METRIC_CALCULATION_WINDOWS.md): Sample windows, timestamp conventions, and missing-data rules for displayed dashboard figures.
 - [Reduced Motion Guidelines](docs/reduced-motion.md): Accessibility guidelines for reduced-motion preferences.
+- [Realtime Portfolio Reconnect Tests](docs/REALTIME_PORTFOLIO_TESTS.md): Component regression tests (run with `npm test`) covering balance recovery after a realtime outage, single-subscription reconnects, and freshness reconciliation.
 
 ---
 
@@ -68,16 +69,19 @@ This glossary establishes canonical definitions for key vault terms across user 
   - [docs/WITHDRAWAL_LIFECYCLE.md](file:///C:/Users/HP/Downloads/NeuroWealth-Smartcontract/docs/WITHDRAWAL_LIFECYCLE.md#L1-L50): Detailed architecture guide clarifying synchronous contract redemption vs. off-chain queue infrastructure.
 
 
-### Wallet and vault network
+## Stellar frontend configuration
 
-For local testing set `NEXT_PUBLIC_STELLAR_NETWORK=testnet`,
-`NEXT_PUBLIC_SOROBAN_NETWORK_PASSPHRASE="Test SDF Network ; September 2015"`,
-`NEXT_PUBLIC_SOROBAN_RPC_URL=https://soroban-testnet.stellar.org` and
-`NEXT_PUBLIC_VAULT_CONTRACT_ID` to your testnet deployment. Use a test wallet
-and test assets only. Restart the frontend after changing public configuration.
+Set the public values before starting Next.js or building the frontend. Rebuild after changing networks. The root layout and Stellar consumers load the same validated settings. Missing or inconsistent values stop initialization and identify the field without printing its value.
 
-The wallet prompt names the required network. Switch Freighter back to that
-network and focus the page to refresh the deployment check. If verification
-still fails, check that the RPC reports the configured passphrase and can
-resolve the configured contract instance. A matching wallet name alone cannot
-authorize a transaction. The dashboard preview uses simulated transactions.
+| Setting | Testnet | Mainnet |
+| --- | --- | --- |
+| NEXT_PUBLIC_STELLAR_NETWORK | testnet | mainnet |
+| NEXT_PUBLIC_SOROBAN_RPC_URL | https://soroban-testnet.stellar.org | https://mainnet.sorobanrpc.com |
+| NEXT_PUBLIC_SOROBAN_NETWORK_PASSPHRASE | Test SDF Network ; September 2015 | Public Global Stellar Network ; September 2015 |
+| Optional NEXT_PUBLIC_STELLAR_EXPLORER_URL | https://stellar.expert/explorer/testnet | https://stellar.expert/explorer/public |
+| Required vault address | NEXT_PUBLIC_VAULT_CONTRACT_ID | NEXT_PUBLIC_MAINNET_VAULT_CONTRACT_ID |
+| Optional USDC address | NEXT_PUBLIC_USDC_TOKEN_CONTRACT_ID | NEXT_PUBLIC_MAINNET_USDC_TOKEN_CONTRACT_ID |
+
+Use the exact RPC endpoint in the table. Explorer URLs default to the matching Stellar Expert path. Verify each C-address against the deployment record for the selected network. A valid contract address alone cannot establish where it was deployed. Configure the USDC address for token balance reads.
+
+Set SERVICE_PUBLIC_KEY to a funded simulation account's public G-address on the server for asset breakdown. Keep AGENT_METRICS_URL and all credentials server-side. Public settings are bundled into browser code. Never put seeds, API keys or authenticated RPC URLs in them. Freighter handles user signatures.

@@ -12,6 +12,7 @@ export interface ContractResponse<T = any> {
   status?: 'submitted' | 'confirmed';
   data?: T;
   error?: string;
+  requestId?: string;
 }
 
 export async function depositToVault(user: string, amount: number): Promise<ContractResponse<{ amount: number }>> {
@@ -30,6 +31,16 @@ export async function depositToVault(user: string, amount: number): Promise<Cont
   return await res.json();
 }
 
+async function readWithdrawal<T>(res: Response): Promise<ContractResponse<T>> {
+  const body: ContractResponse<T> | null = await res.json().catch(() => null);
+  if (!res.ok || !body?.success) {
+    throw Object.assign(new Error(typeof body?.error === 'string' ? body.error : `HTTP ${res.status}`), {
+      requestId: res.headers.get('x-request-id') ?? body?.requestId,
+    });
+  }
+  return body;
+}
+
 export async function withdrawFromVault(user: string, amount: number): Promise<ContractResponse<{ amount?: number; sharesBurned?: number }>> {
   if (amount <= 0) {
     throw new Error('Withdrawal amount must be greater than zero');
@@ -40,10 +51,7 @@ export async function withdrawFromVault(user: string, amount: number): Promise<C
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ user, amount })
   });
-  if (!res.ok) {
-    throw new Error(`Withdrawal failed: ${res.statusText}`);
-  }
-  return await res.json();
+  return readWithdrawal(res);
 }
 
 export async function withdrawAllFromVault(user: string): Promise<ContractResponse<{ amountWithdrawn?: number; sharesBurned?: number }>> {
@@ -53,10 +61,7 @@ export async function withdrawAllFromVault(user: string): Promise<ContractRespon
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ user })
   });
-  if (!res.ok) {
-    throw new Error(`Withdraw All failed: ${res.statusText}`);
-  }
-  return await res.json();
+  return readWithdrawal(res);
 }
 
 export async function setUserStrategy(user: string, strategy: 'conservative' | 'balanced' | 'growth'): Promise<ContractResponse<{ strategy: string }>> {

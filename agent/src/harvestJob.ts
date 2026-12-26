@@ -17,6 +17,7 @@
 
 import logger from './logger';
 import { setLastRebalanceTimestamp } from './healthState';
+import { recordConfirmedHarvest } from './operationalMetrics';
 
 // ── Configuration ─────────────────────────────────────────────────────────────
 
@@ -83,6 +84,7 @@ export class HarvestJob {
   private alertSent = false;
   private intervalHandle: ReturnType<typeof setInterval> | null = null;
   private history: HarvestResult[] = [];
+  private lastConfirmedAt: number | null = null;
 
   constructor(hooks: HarvestHooks, config: HarvestConfig = DEFAULT_HARVEST_CONFIG) {
     this.hooks = hooks;
@@ -191,7 +193,10 @@ export class HarvestJob {
     }
 
     // Update shared health state so /health reflects the last harvest time.
-    setLastRebalanceTimestamp(Date.now());
+    const confirmedAt = Date.now();
+    this.lastConfirmedAt = confirmedAt;
+    recordConfirmedHarvest(confirmedAt);
+    setLastRebalanceTimestamp(confirmedAt);
 
     this.consecutiveFailures = 0;
     this.alertSent = false;
@@ -237,6 +242,16 @@ export class HarvestJob {
   /** Returns the number of consecutive failures since the last success. */
   getConsecutiveFailures(): number {
     return this.consecutiveFailures;
+  }
+
+  /** Timestamp of the last successful on-chain harvest, or null if none. */
+  getLastConfirmedAt(): number | null {
+    return this.lastConfirmedAt;
+  }
+
+  /** Age in milliseconds, or null until a harvest has completed successfully. */
+  getLastConfirmedAge(now = Date.now()): number | null {
+    return this.lastConfirmedAt === null ? null : Math.max(0, now - this.lastConfirmedAt);
   }
 
   // ── Private helpers ─────────────────────────────────────────────────────────

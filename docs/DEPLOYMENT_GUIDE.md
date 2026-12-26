@@ -9,6 +9,42 @@ This guide covers deploying the NeuroWealth AI agent backend to Railway or Rende
 
 ---
 
+## Vault promotion evidence
+
+Keep one release record per network. Link each record to the preceding
+approval so reviewers can trace the same build across deployments. Complete
+the following checklist at **every** stage before advancing or routing traffic.
+
+- [ ] Record the Git SHA, workflow run, UTC time, environment, network
+  passphrase, vault and USDC contract IDs, and configured pool and adapter
+  IDs. Mark unused integrations explicitly. Compare owner and agent public
+  addresses, caps and token getter results with the target configuration.
+- [ ] Attach the exact [generated spec](../scripts/README-SPEC.md) and
+  release WASM. Record both SHA-256 values separately using
+  `sha256sum contract-spec.json "$WASM_PATH"` from the repository root
+  with `WASM_PATH` set to the release binary. Compare with the approved
+  artifacts and verify the deployed code hash. The staging manifest records
+  the WASM checksum only. Attach the spec digest alongside it.
+- [ ] Link the deployment and initialization transactions and smoke logs.
+  Record ledger numbers, expected and observed values, and pass or fail.
+  For standalone runs without an explorer, retain RPC receipts.
+- [ ] Record the deployer, verifier, approval decision, names and UTC dates.
+  Hold promotion for missing evidence, failed checks, unexpected IDs or
+  digest mismatches. Review changed artifacts again on the preceding network.
+
+| Stage | Smoke evidence for this network | Sign-off before proceeding |
+| --- | --- | --- |
+| [Standalone devnet](../scripts/deploy-devnet.sh) to staging | Capture initialization and getter results, then a funded deposit and redemption with before/after token balances, shares and total assets. | Implementer records results and a reviewer approves the candidate build for Testnet. |
+| [Staging on Testnet](../scripts/deploy-staging.sh) to mainnet | Attach the verified staging manifest, Testnet deposit and withdrawal hashes, share reconciliation and agent health output. Link the mainnet configuration dry run separately. | Staging verifier confirms results. At least two team members review mainnet configuration, including caps and pools. Record lead approval before deployment. |
+| [Mainnet](../scripts/deploy-mainnet.sh) to live traffic | Attach [mainnet verification](../scripts/verify-mainnet-deployment.sh) output, read-only getter results and agent health against the production vault. Keep funded smoke transactions on test networks. | Complete the [runbook](../scripts/MAINNET_DEPLOYMENT_RUNBOOK.txt) with deployment, verification and lead signatures and dates. |
+
+For an upgrade, record the previous and new code hashes and the upgrade
+transaction in place of fresh initialization. Attach the
+[getter snapshot and comparison](../scripts/post-upgrade-smoke.sh) showing
+the version change, unchanged authorities and token, reconciled totals and
+cleared pending upgrade. Link any accompanying frontend
+[release provenance](RELEASE_PROVENANCE.md) to the same record.
+
 ## Table of Contents
 
 1. [Prerequisites](#1-prerequisites)

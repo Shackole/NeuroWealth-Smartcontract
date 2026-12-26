@@ -23,6 +23,7 @@ import { cacheRpcHealthProbe, getListenerHealth, lastRebalanceTimestamp, queueDe
 import logger from './logger';
 
 const router = express.Router();
+const deployedRevision = process.env.RAILWAY_GIT_COMMIT_SHA ?? process.env.GITHUB_SHA ?? null;
 
 // ── Dependency references set at startup ─────────────────────────────────────
 let dbPool: Pool | null = null;
@@ -217,6 +218,7 @@ router.get('/health', async (_req, res) => {
 
   res.status(isHealthy ? 200 : 503).json({
     status: isHealthy ? 'ok' : 'degraded',
+    revision: deployedRevision,
     checks,
     latency: {
       database_ms: dbResult.latencyMs,
@@ -268,6 +270,7 @@ router.get('/health/ready', async (_req, res) => {
 
   res.status(ready ? 200 : 503).json({
     ready,
+    revision: deployedRevision,
     checks: {
       database: dbResult.status,
       redis: redisResult.status,
