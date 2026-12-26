@@ -23,7 +23,7 @@ export async function isFreighterInstalled(): Promise<boolean> {
       }
       return true;
     }
-    return await checkFreighterConnected();
+    return (await checkFreighterConnected()).isConnected;
   } catch (err) {
     return false;
   }
@@ -83,8 +83,8 @@ export async function connectFreighterWallet(
       }
     }
 
-    const key = await requestFreighterAccess();
-    return key || null;
+    const { address } = await requestFreighterAccess();
+    return address || null;
   } catch (err: any) {
     console.error('Failed to connect Freighter wallet:', err);
     return null;

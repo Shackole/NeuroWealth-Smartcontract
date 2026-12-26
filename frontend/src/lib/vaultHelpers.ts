@@ -18,6 +18,7 @@ import {
   scValToNative,
 } from '@stellar/stellar-sdk';
 
+import { formatUnitsToAmount } from './amountCodec';
 import { getExplorerUrl } from './explorer';
 import { signWithFreighter } from '@/lib/freighter';
 import type { Strategy } from '@/lib/depositSchema';
@@ -115,29 +116,33 @@ export async function fetchUsdcWalletBalance(publicKey: string): Promise<number>
 /** Fetch the user's vault balance (deposited USDC). */
 export async function getVaultBalance(publicKey: string): Promise<number> {
   try {
-    const server = getServer();
-    const account = await server.getAccount(publicKey);
-    const contract = getContract();
-
-    const tx = new TransactionBuilder(account, {
-      fee: '100',
-      networkPassphrase: NETWORK_PASSPHRASE,
-    })
-      .addOperation(
-        contract.call('get_balance', new Address(publicKey).toScVal()),
-      )
-      .setTimeout(30)
-      .build();
-
-    const sim = await server.simulateTransaction(tx);
-    if (SorobanRpc.Api.isSimulationError(sim)) return 0;
-    const result = (sim as SorobanRpc.Api.SimulateTransactionSuccessResponse).result;
-    if (!result) return 0;
-    const raw = scValToNative(result.retval) as bigint;
-    return fromRawUnits(raw);
+    return fromRawUnits(await readVaultBalance(publicKey));
   } catch {
     return 0;
   }
+}
+
+async function readVaultBalance(publicKey: string): Promise<bigint> {
+  const server = getServer();
+  const account = await server.getAccount(publicKey);
+  const contract = getContract();
+
+  const tx = new TransactionBuilder(account, {
+    fee: '100',
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(
+      contract.call('get_balance', new Address(publicKey).toScVal()),
+    )
+    .setTimeout(30)
+    .build();
+
+  const sim = await server.simulateTransaction(tx);
+  if (SorobanRpc.Api.isSimulationError(sim)) throw new Error('Vault balance unavailable');
+  const result = (sim as SorobanRpc.Api.SimulateTransactionSuccessResponse).result;
+  if (!result) throw new Error('Missing vault balance');
+  const raw = scValToNative(result.retval) as bigint;
+  return raw;
 }
 
 // ─── Preview shares ───────────────────────────────────────────────────────────
@@ -238,7 +243,7 @@ async function buildAndSignTx(
   const xdr = prepared.toXDR();
 
   // Sign with Freighter (non-custodial — private key stays in extension)
-  const signedXdr = await signWithFreighter(xdr, NETWORK_PASSPHRASE);
+  const signedXdr = await signWithFreighter(xdr, NETWORK_PASSPHRASE, publicKey);
   if (!signedXdr) {
     throw new Error('Transaction was rejected or Freighter signing failed');
   }
@@ -263,6 +268,10 @@ async function submitAndConfirm(signedXdr: string): Promise<string> {
         ? `Transaction failed: ${JSON.stringify(errResult)}`
         : 'Transaction submission failed',
     );
+  }
+
+  if (sendResp.status === 'TRY_AGAIN_LATER') {
+    throw new Error('Stellar RPC is busy. Please try again later.');
   }
 
   // Poll until confirmed (up to 30s)
@@ -295,11 +304,11 @@ async function submitAndConfirm(signedXdr: string): Promise<string> {
 /** Submit a real partial or full withdrawal and wait for ledger confirmation. */
 export async function executeWithdrawal(
   publicKey: string,
-  amountUsdc: number,
+  units: bigint,
   withdrawAll: boolean,
-): Promise<{ txHash: string; newBalance: number }> {
+): Promise<{ txHash: string; newBalance: string | null }> {
   if (!publicKey) throw new Error('Connect the wallet that owns this vault position.');
-  if (!withdrawAll && (!Number.isFinite(amountUsdc) || amountUsdc <= 0)) {
+  if (units <= 0n) {
     throw new Error('Enter a withdrawal amount greater than zero.');
   }
   const contract = getContract();
@@ -308,11 +317,16 @@ export async function executeWithdrawal(
     : contract.call(
       'withdraw',
       new Address(publicKey).toScVal(),
-      nativeToScVal(toRawUnits(amountUsdc), { type: 'i128' }),
+      nativeToScVal(units, { type: 'i128' }),
     );
   const signedXdr = await buildAndSignTx(publicKey, operation);
   const txHash = await submitAndConfirm(signedXdr);
-  return { txHash, newBalance: await getVaultBalance(publicKey) };
+  // A read failure after ledger success must never prompt a second withdrawal.
+  try {
+    return { txHash, newBalance: formatUnitsToAmount(await readVaultBalance(publicKey)) };
+  } catch {
+    return { txHash, newBalance: null };
+  }
 }
 
 // ─── Deposit flow ─────────────────────────────────────────────────────────────

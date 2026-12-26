@@ -14,7 +14,7 @@ import {
   ShieldAlert,
   Banknote,
 } from 'lucide-react';
-import { signWithFreighter } from '@/lib/freighter';
+import { getExplorerUrl } from '@/lib/explorer';
 
 interface WithdrawalModalProps {
   isOpen: boolean;
@@ -110,6 +110,13 @@ const WithdrawalForm: React.FC<WithdrawalModalProps> = ({
       onSuccess?.(newBalance);
 
       setStep('success');
+      if (newBalance !== null) {
+        try {
+          onSuccess?.(newBalance);
+        } catch (error) {
+          console.error('Could not refresh the confirmed balance', error);
+        }
+      }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Transaction failed. Please try again.';
       console.error('Withdrawal failed:', err);
@@ -230,7 +237,7 @@ const WithdrawalForm: React.FC<WithdrawalModalProps> = ({
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-400">Network Fee:</span>
-                <span className="text-slate-400">&lt; 0.00001 XLM</span>
+                <span className="text-slate-400">Review in Freighter</span>
               </div>
             </div>
 
@@ -322,7 +329,7 @@ const WithdrawalForm: React.FC<WithdrawalModalProps> = ({
             <p className="text-sm text-slate-400">
               Signing transaction and waiting for Stellar ledger confirmation…
             </p>
-            <p className="text-xs text-indigo-400 mt-3">~3-5 seconds on Stellar Network</p>
+
           </div>
         )}
 
@@ -338,10 +345,12 @@ const WithdrawalForm: React.FC<WithdrawalModalProps> = ({
               sent to your wallet
             </p>
             <p className="text-xs text-slate-500 mb-1 font-mono">
-              {txHash.substring(0, 14)}…{txHash.substring(txHash.length - 10)}
+              {explorer ? (
+                <a href={explorer} target="_blank" rel="noopener noreferrer">View on Stellar Expert</a>
+              ) : <span className="break-all">{txHash}</span>}
             </p>
             <p className="text-xs text-emerald-400 bg-emerald-500/10 py-2 px-3 rounded-lg border border-emerald-500/20 mb-6">
-              Confirmed in ~3.8 seconds on Stellar Network
+              Confirmed on Stellar Network
             </p>
             <button
               onClick={handleClose}
