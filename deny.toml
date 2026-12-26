@@ -43,11 +43,11 @@ reason = "Indirect dependency of soroban-sdk-macros; no upstream upgrade path av
 # changing host CPU flags or introducing local signing with these crates.
 [[advisories.ignore]]
 id = "RUSTSEC-2026-0387"
-reason = "crypto-bigint 0.5.5 via elliptic-curve 0.13 requires an upstream migration to 0.7. The vault delegates signing to wallets and does not handle private scalars in host tooling. Track https://github.com/Shackole/NeuroWealth-Smartcontract/issues/1"
+reason = "crypto-bigint 0.5.5 via elliptic-curve 0.13 requires an upstream migration to 0.7. The vault delegates signing to wallets and does not handle private scalars in host tooling. Track https://github.com/Shackole/NeuroWealth-Smartcontract/issues/799"
 
 [[advisories.ignore]]
 id = "RUSTSEC-2026-0620"
-reason = "curve25519-dalek 4.1.3 via ed25519-dalek 2 requires a major upgrade. The affected AVX-512 backend is unavailable on wasm32 and is not enabled in the default native CI build. Reassess before enabling native CPU features. Track https://github.com/Shackole/NeuroWealth-Smartcontract/issues/1"
+reason = "curve25519-dalek 4.1.3 via ed25519-dalek 2 requires a major upgrade. The affected AVX-512 backend is unavailable on wasm32 and is not enabled in the default native CI build. Reassess before enabling native CPU features. Track https://github.com/Shackole/NeuroWealth-Smartcontract/issues/799"
 
 # ── Licenses ─────────────────────────────────────────────────────────────────
 [licenses]
