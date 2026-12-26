@@ -118,9 +118,7 @@ const WithdrawalForm: React.FC<WithdrawalModalProps> = ({
         }
       }
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Transaction failed. Please try again.';
-      console.error('Withdrawal failed:', err);
-      setErrorMsg(message);
+      setErrorMsg(translateVaultError(err));
       setStep('error');
     }
   }, [userPublicKey, isWithdrawAll, units, available, canProceed, onSuccess]);

@@ -22,7 +22,7 @@ import { formatUnitsToAmount } from './amountCodec';
 import { getExplorerUrl } from './explorer';
 import { signWithFreighter } from '@/lib/freighter';
 import type { Strategy } from '@/lib/depositSchema';
-import { getVaultErrorPresentation } from '@/lib/vaultErrors';
+export { translateVaultError as humanizeError } from '@/lib/vaultErrors';
 
 export const DECIMAL_PLACES = 7;
 export const STROOP = 10 ** DECIMAL_PLACES; // 1 USDC in raw units
