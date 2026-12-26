@@ -6,6 +6,8 @@ the retry and emergency recovery steps are.
 
 ---
 
+If confirmation was interrupted, [resolve the outcome](#interrupted-confirmation) before any retry.
+
 ## What Can Fail During a Rebalance
 
 A rebalance involves up to two legs: **exit** (withdraw from the current
@@ -14,16 +16,14 @@ independently.
 
 | Failure point | Cause | Vault state after failure |
 |---|---|---|
-| Exit leg incomplete | Protocol has insufficient liquidity to return the full deployed amount | `CurrentProtocol` unchanged; `RebalanceFailedEvent` emitted; no state mutations |
+| Exit leg incomplete | Protocol has insufficient liquidity to return the full deployed amount | `CurrentProtocol` unchanged; `RebalanceFailedEvent` emitted; some funds may now be idle |
 | Exit leg panics | Pool contract reverts (e.g. `min_out` not met on withdrawal) | Transaction reverts entirely; no state change |
 | Enter leg incomplete | Pool accepts less than the full vault balance (supply cap hit) | `CurrentProtocol` updated to new protocol; `RebalanceEvent` with `status = "partial"` emitted |
-| Enter leg panics | `min_out` not met on supply | Transaction reverts entirely; protocol remains the exited value (`"none"` if exit succeeded) |
+| Enter leg panics | `min_out` not met on supply | Transaction reverts entirely; pre-transaction state restored |
 
-> **Key invariant.** The vault never writes partial state. Either the full
-> rebalance completes (all mutations committed), it aborts gracefully via
-> `RebalanceFailedEvent` (no mutations), or the transaction reverts (Soroban
-> rolls back all changes). Users' shares and the exchange rate are never
-> corrupted by a failed rebalance.
+> A revert rolls back both legs. A graceful return can commit a partial
+> withdrawal. Check the [vault implementation](../neurowealth-vault/contracts/vault/src/lib.rs)
+> and reconcile actual amounts before choosing a recovery action.
 
 ---
 
@@ -33,7 +33,7 @@ independently.
 
 - Funds are **not at risk**. The vault's `TotalAssets` and per-user shares are
   unchanged.
-- A `reb_fail` event appears on-chain. Users monitoring via Horizon or a
+- A graceful incomplete exit emits `reb_fail`. Users monitoring via Horizon or a
   dashboard will see this event against the vault contract address.
 - Deposits and withdrawals **continue to work** unless the vault is paused.
   A failed rebalance does not trigger an automatic pause.
@@ -118,7 +118,7 @@ stellar contract invoke --id $DEX_POOL_ADDRESS --network mainnet \
 
 A non-zero result when `CurrentProtocol == "none"` means the exit leg transferred
 funds back to the vault but the pool's internal accounting was not updated, or
-the exit was never completed. Retry `rebalance("none", 0, 0)`.
+the exit was never completed. Hold retries and escalate the accounting mismatch.
 
 **Check the `dex_sup` and `dex_wd` events for the failed rebalance:**
 
@@ -150,7 +150,32 @@ owner must call `set_dex_pool()` with the correct address before retrying.
 
 ---
 
+## Interrupted confirmation
+
+Hold scheduled and manual submissions for this vault. Save the network,
+vault ID, source account and sequence, transaction hash, intended transition
+and last known balances. Look up that hash with RPC `getTransaction` on
+the same network. Match the invocation and vault events to the transaction
+and ledger. Compare the old and target pool positions, idle USDC and
+active protocol before and after that ledger, accounting for later activity.
+
+| Outcome | Transaction and balance evidence | Recovery decision |
+| --- | --- | --- |
+| Confirmed success | `SUCCESS`, matching completed rebalance event, old position exited and destination plus idle funds reconcile | Record hash and ledger. Confirm the job reconciled the same hash and no retry is queued. Resume scheduling without replay. |
+| Confirmed failure | `FAILED` for the matching invocation, with no committed vault movement from that transaction | Check that the pending attempt has cleared and no replacement is in flight. Diagnose the failure and recheck liquidity and limits before authorizing one fresh attempt. |
+| Settled but incomplete | `SUCCESS` with `reb_fail` and residual old position, or `partial` with remaining idle USDC | Record amounts already moved. Once the job has settled, use Case A or B below for remaining funds only. Never replay the original request blindly. |
+| Unknown or conflicting | Timeout, `NOT_FOUND`, submission acknowledgement only, missing hash, or events and balances disagree | Keep submissions on hold even if balances look unchanged. Recheck through a healthy RPC and inspect account history. Escalate immediately to the vault owner for conflicting evidence, lost tracking or persistent uncertainty. Include logs, hashes, ledgers and balance deltas. |
+
+The [yield job](../agent/src/yieldCheckJob.ts) keeps `pendingRebalanceHash`
+in memory. Its reconciliation hook clears the hash on `SUCCESS` or `FAILED`.
+A restart can lose that guard. Neither a missing pending hash nor a healthy
+[recovery manager](../agent/src/rebalanceRecovery.ts) proves settlement.
+Check other workers and automatic retries before assigning one operator
+to act. Keep the hold until transaction and accounting evidence agree.
+
 ## Retry Steps
+
+Apply the [confirmation decision table](#interrupted-confirmation) first.
 
 ### Case A — exit leg failed (`reason: exit_fail`)
 

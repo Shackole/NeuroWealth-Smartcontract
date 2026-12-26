@@ -10,12 +10,14 @@ on:
       - 'neurowealth-vault/Cargo.toml'
       - 'neurowealth-vault/Cargo.lock'
       - 'scripts/generate-spec.py'
+      - 'scripts/check-spec-reproducibility.py'
       - 'scripts/validate-spec.py'
       - 'scripts/vault-error-snapshot.json'
       - 'scripts/generate-client.js'
       - 'scripts/bump-client-version.js'
       - '.github/workflows/contract-spec.yml'
   pull_request:
+    # Include workflow-only edits in the reproducibility gate.
     branches:
       - main
       - develop
@@ -24,7 +26,9 @@ on:
       - 'neurowealth-vault/Cargo.toml'
       - 'neurowealth-vault/Cargo.lock'
       - 'contract-spec.json'
+      - '.github/workflows/contract-spec.yml'
       - 'scripts/generate-spec.py'
+      - 'scripts/check-spec-reproducibility.py'
       - 'scripts/validate-spec.py'
       - 'scripts/vault-error-snapshot.json'
       - 'scripts/generate-client.js'
@@ -51,23 +55,21 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Compare two clean contract spec generations
+        run: python3 scripts/check-spec-reproducibility.py
+
       - name: 🦀 Set up Rust
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
-          targets: wasm32-unknown-unknown
+          targets: wasm32v1-none
 
       - name: 🏗️ Compile vault WASM
         working-directory: neurowealth-vault
         run: |
           RUSTFLAGS="-C target-cpu=mvp" cargo build \
             -p neurowealth-vault \
-            --target wasm32-unknown-unknown \
+            --target wasm32v1-none \
             --release
-      
-      - name: 🔧 Generate contract specification
-        run: |
-          echo "Generating contract specification from Soroban contract..."
-          python3 scripts/generate-spec.py
       
       - name: ✅ Validate contract specification
         run: |
@@ -129,7 +131,7 @@ jobs:
           EOF
       
       - name: 🟦 Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '20'
 

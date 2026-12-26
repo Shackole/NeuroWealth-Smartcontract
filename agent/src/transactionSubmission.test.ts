@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { agentMetricsRegistry } from './prometheusMetrics';
 import { recordSubmissionProviderSwitch } from './submissionMetrics';
-import { createSubmissionStatusLookup, isSequenceMismatch, shouldRetrySequenceMismatch, SubmissionOutcomeUnknownError, submitExactlyOnceOnTimeout } from './transactionSubmission';
+import { createSubmissionStatusLookup, isSequenceMismatch, measureSubmissionLifecycle, shouldRetrySequenceMismatch, SubmissionOutcomeUnknownError, submitExactlyOnceOnTimeout } from './transactionSubmission';
 
 test('sequence mismatches retry within the configured bound', () => {
   const mismatch = new Error('tx_bad_seq: sequence number is too low');
@@ -10,6 +10,37 @@ test('sequence mismatches retry within the configured bound', () => {
   assert.equal(shouldRetrySequenceMismatch(mismatch, 0, 3), true);
   assert.equal(shouldRetrySequenceMismatch(mismatch, 2, 3), false);
   assert.equal(shouldRetrySequenceMismatch(new Error('gateway timeout'), 0, 3), false);
+});
+
+test('settlement delay is isolated from acknowledgement timing and timeout is not successful settlement', async () => {
+  let clock = 0;
+  const now = () => clock;
+  const before = await agentMetricsRegistry.metrics();
+  const histogram = (name: string, metrics: string) => {
+    const line = metrics.split('\n').find((sample) => sample.startsWith(`${name}_sum`));
+    return Number(line?.split(' ').at(-1) ?? 0);
+  };
+  const ackBefore = histogram('stellar_transaction_broadcast_acknowledgement_duration_seconds', before);
+  const settleBefore = histogram('stellar_transaction_settlement_duration_seconds', before);
+
+  const result = await measureSubmissionLifecycle(
+    async () => { clock += 125; return { hash: 'fixture-hash' }; },
+    async () => { clock += 2_000; return 'settled'; },
+    now,
+  );
+  assert.deepEqual(result, { acknowledgement: { hash: 'fixture-hash' }, settlement: 'settled' });
+
+  await assert.rejects(measureSubmissionLifecycle(
+    async () => { clock += 100; return { hash: 'timeout-hash' }; },
+    async () => { clock += 3_000; throw new Error('confirmation timeout'); },
+    now,
+  ), /confirmation timeout/);
+
+  const metrics = await agentMetricsRegistry.metrics();
+  assert.equal(histogram('stellar_transaction_broadcast_acknowledgement_duration_seconds', metrics) - ackBefore, 0.225);
+  assert.equal(histogram('stellar_transaction_settlement_duration_seconds', metrics) - settleBefore, 5);
+  assert.match(metrics, /stellar_transaction_settlement_duration_seconds_count\{outcome="settled"\} 1/);
+  assert.match(metrics, /stellar_transaction_settlement_duration_seconds_count\{outcome="unknown"\} 1/);
 });
 
 test('returns the accepted transaction found after a gateway timeout without resubmitting', async () => {

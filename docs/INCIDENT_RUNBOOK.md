@@ -231,7 +231,11 @@ seconds. The health endpoint returns `503` when the agent is degraded.
    normal deployment path and restart one agent. Query `getNetwork` and
    `getLatestLedger`; verify the passphrase is unchanged and ledger sequence
    advances monotonically before resuming work. The client circuit opens after
-   3 failures in 60 seconds and permits a probe after 30 seconds.
+   3 failures in 60 seconds, permits a probe after 30 seconds, and only
+   returns full traffic to the recovered primary after
+   `RPC_RECOVERY_SUCCESS_THRESHOLD` consecutive successful probes (default 2,
+   `agent/src/rpcRecovery.ts`); one transient success keeps the endpoint
+   half-open.
 5. For any transaction timeout, keep the original transaction hash and query
    transaction status (`getTransaction`) and the ledger before deciding what
    to do. A `NOT_FOUND` response during RPC degradation is inconclusive: wait

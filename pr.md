@@ -1,97 +1,75 @@
-# feat(ui): coherent transaction progress vocabulary (#491)
+# feat(agent): require sustained health before returning traffic to a recovered RPC endpoint (#999)
 
-Closes #491
+Closes #999
 
 ## Summary
 
-This PR establishes a coherent transaction progress vocabulary across design handoffs, design systems, frontend components, and automated test validation for the NeuroWealth Stellar/Soroban platform.
+A flapping primary RPC endpoint previously returned to full traffic after a single successful probe: `recordSuccess()` in `agent/src/rpcClient.ts` closed the circuit immediately, so one good request interleaved with failures caused repeated primary/fallback provider churn. This PR moves the circuit-recovery rules into a pure, clock-driven policy module (`agent/src/rpcRecovery.ts`) and enforces sustained health:
 
-It formally defines status names, icons, copy, explicit parameter rendering (monetary units, network identity, authorization requirements), and clear recovery actions across the five canonical phases:
-1. **Review (`review`)**: Parameter verification prior to signing, explicit units (`USDC`, `NV-SHARES`, `XLM` fee), source account identity, network identity. Next action: "Confirm & Sign"; Recovery action: "Cancel / Back to edit".
-2. **Signature Request (`signature_request`)**: Active wallet request targeting the Freighter browser extension for account `G...`. Next action: "Awaiting Approval…"; Recovery action: "Cancel Request".
-3. **Submission (`submission`)**: Broadcasting signed transaction XDR envelope to Soroban RPC node. Next action: "Broadcasting…"; Recovery action: "Check RPC Connection".
-4. **Confirmation (`confirmation` & `delayed`)**:
-   - `confirmation`: Active polling of `getTransaction` during expected ledger close interval (~3–5s). Next action: "Awaiting Ledger…"; Recovery action: "View Pending on Explorer".
-   - `delayed` (Delayed Confirmation): Distinct amber warning state triggered when ledger close latency exceeds normal duration. Copy explicitly clarifies the transaction has **not** failed and is pending consensus, prohibiting re-submission to protect against duplicate deposits/withdrawals. Next action: "Continue Waiting"; Recovery action: "Check Status on Explorer".
-5. **Ledger Confirmed (`confirmed`) — Success**: Strict ledger confirmation requiring verified Soroban RPC status `SUCCESS`, valid 64-character transaction hash, and explicit closed ledger sequence number. Next action: "Done"; Recovery action: "View on Stellar Explorer".
-6. **Failure (`failure`)**: Terminal rejection (wallet rejection, simulation error, or contract failure code). Distinct red state. Next action: "Retry Transaction"; Recovery action: "Dismiss / Edit Details".
+- The circuit still opens after 3 failures within 60 s and still permits a probe after 30 s.
+- A half-open endpoint returns to `closed` (full traffic) only after **`RPC_RECOVERY_SUCCESS_THRESHOLD` consecutive successful probes** (default 2, configurable via the new environment variable; integers >= 1, invalid values fall back to the default with a warning).
+- Any failed probe **resets the consecutive-success streak** and re-opens the circuit with a fresh 30 s hold time, so recovery restarts from zero after every flap.
+- `getRpcCircuitStatus()` now also exposes `consecutiveSuccesses` and the configured `recoverySuccessThreshold` for health endpoints.
 
----
+`agent/src/failover.ts` was reviewed first per the issue scope. Its promotion path is lease-staleness based (no probe-success counter exists there), so it needs no behavioral change; its module header now cross-references the endpoint-level recovery policy.
 
 ## Affected Files
 
 | File | Scope & Impact |
 |---|---|
-| `design/dashboard/TRANSACTION_PROGRESS_VOCABULARY.md` | New design specification defining status names, icons, copy, boundaries (Contract / Service / UI), units, and recovery actions. |
-| `design/dashboard/README.md` | Design handoff updated to reference Issue #491 and link the transaction progress vocabulary specification. |
-| `docs/DESIGN_SYSTEM.md` | Design system documentation updated with `TransactionProgress` component inventory and vocabulary usage guidelines. |
-| `frontend/src/lib/design-tokens.ts` | Design tokens extended with `transactionProgress` status colors, background tints, borders, and icons. |
-| `frontend/src/lib/transactionProgress.ts` | Core library implementation of `TransactionProgressStatus`, `TRANSACTION_VOCABULARY`, lifecycle helper functions, and step builders. |
-| `frontend/src/components/TransactionProgress.tsx` | Reusable stepper component updated with new vocabulary, distinct icons, accessible ARIA live regions, amber delayed confirmation warnings, and ledger confirmation metadata. |
-| `frontend/src/components/ActionModal.tsx` | Integrated `TransactionProgress` into deposit/withdrawal modal flows with explicit monetary units (`USDC`, `NV-SHARES`), fees (`< 0.00001 XLM`), network identity (`Stellar Testnet`), and authorized signer account. |
-| `test/transactionProgressVocabulary.test.ts` | Automated Mocha/Chai test suite verifying vocabulary completeness, criteria compliance, and boundary assignments. |
-| `tsconfig.json` | Updated include path to cover the new test and library definitions. |
-| `pr.md` | Documented pull request summary, affected files list, and acceptance criteria verification evidence. |
-
----
+| `agent/src/rpcRecovery.ts` | New pure recovery policy: `EndpointRecoveryTracker`, thresholds, strict env parsing for `RPC_RECOVERY_SUCCESS_THRESHOLD`. |
+| `agent/src/rpcClient.ts` | Circuit state delegated to `EndpointRecoveryTracker`; sustained-recovery gating, threshold env wiring, logging, and expanded circuit status snapshot. |
+| `agent/src/rpcRecovery.test.ts` | Focused deterministic agent test (hand-driven clock, no RPC servers/network). |
+| `agent/src/failover.ts` | Documentation cross-reference only; no behavior change. |
+| `agent/README.md` | Key-modules entry for the resilient RPC client and the documented recovery threshold. |
+| `docs/ENVIRONMENT_VARIABLES.md` | New `RPC_RECOVERY_SUCCESS_THRESHOLD` row (default `2`). |
+| `docs/INCIDENT_RUNBOOK.md` | RPC incident step now documents the sustained-recovery requirement before resuming work. |
+| `CHANGELOG.md` | `[Unreleased]` → `Changed` entry referencing Issue #999. |
 
 ## Acceptance Criteria & Evidence
 
-### 1. Every status has a clear next action
-- **Evidence:** Verified by `test/transactionProgressVocabulary.test.ts`:
-  - `review` → `Confirm & Sign` (`confirm_review`)
-  - `signature_request` → `Awaiting Approval…` (`await_signature`)
-  - `submission` → `Broadcasting…` (`await_submission`)
-  - `confirmation` → `Awaiting Ledger…` (`await_confirmation`)
-  - `delayed` → `Continue Waiting` (`continue_waiting`)
-  - `confirmed` → `Done` (`complete`)
-  - `failure` → `Retry Transaction` (`retry`)
-- Each status also provides an explicit secondary recovery action (`cancel_review`, `cancel_signature`, `check_rpc`, `view_explorer_pending`, `check_explorer_delayed`, `view_explorer_confirmed`, `dismiss_error`).
-- Automated test: `"every status provides an explicit primary next action with label and role"` PASSED.
+### 1. One transient success cannot trigger early return
+- **Evidence:** `rpcRecovery.test.ts`, case
+  `one transient success cannot return traffic to a recovered endpoint early`.
+  The fixture trips the circuit (3 failures), advances the deterministic clock
+  by exactly 30 000 ms to reach `half-open`, records a single success, and
+  asserts the state remains `half-open` with `consecutiveSuccesses === 1` and
+  `recovered === false`.
 
-### 2. Success means ledger confirmation
-- **Evidence:** 
-  - `isLedgerConfirmed()` enforces:
-    - Status MUST be `confirmed` (never `submission` or unverified `confirmation`).
-    - Valid non-empty 64-character hex transaction hash is required.
-    - Positive integer `ledgerSequence` (e.g. `Ledger #52194812`) confirmed on-chain is required.
-  - Automated tests:
-    - `"isLedgerConfirmed strictly rejects status other than confirmed"` PASSED.
-    - `"isLedgerConfirmed requires a valid positive ledger sequence number"` PASSED.
-    - `"isLedgerConfirmed requires a non-empty transaction hash"` PASSED.
-    - `"isLedgerConfirmed returns true when status is confirmed with ledger sequence and hash"` PASSED.
-    - `"confirmed vocabulary explicitly mentions ledger sequence and provides explorer receipt"` PASSED.
+### 2. A stable primary becomes eligible at the documented threshold
+- **Evidence:** case `a stable primary becomes eligible at the documented threshold`.
+  After the same half-open transition, the second consecutive success asserts
+  `recovered === true`, state `closed`, `recentFailures === 0`, and the
+  endpoint is available again. The companion case
+  `honors a configurable recovery success threshold` drives the same flow with
+  threshold 3 and verifies closure happens at the configured value, not at 2.
 
-### 3. Delayed confirmation is distinguishable from failure
-- **Evidence:**
-  - **Visual Distinction:** `delayed` is rendered with amber tokens (`warning-400` / `#fbbf24`), amber backgrounds (`bg-amber-500/10`), and `Clock` / `AlertCircle` icons. In contrast, `failure` uses red tokens (`error-400` / `#f87171`), red backgrounds (`bg-red-500/15`), and `XCircle`.
-  - **Copy Distinction:** `delayed` copy states: `"Confirmation Delayed — Transaction has NOT failed. Network consensus is pending. Please do not re-submit to prevent duplicate operations."` In contrast, `failure` copy states: `"Transaction Failed: [reason]"`.
-  - **Recovery Guard:** In `delayed`, duplicate submission is prevented; user can continue waiting or verify status on Stellar Explorer. In `failure`, retry is safely offered.
-  - Automated tests:
-    - `"delayed confirmation and failure have distinct status identifiers"` PASSED.
-    - `"delayed confirmation uses amber warning tokens, while failure uses red error tokens"` PASSED.
-    - `"delayed confirmation copy explicitly warns NOT to re-submit and clarifies it has NOT failed"` PASSED.
-    - `"failure copy reports failure and offers retry"` PASSED.
+### 3. Failed probes reset consecutive successes
+- **Evidence:** case `a failed probe resets consecutive successes and restarts the reset interval`.
+  A one-success streak followed by a failed probe asserts `opened === true`,
+  `consecutiveSuccesses === 0`, state `open`, and that the probe hold time
+  restarts from the failed probe (unavailable at +29 999 ms, available at
+  +30 000 ms), after which recovery again requires the full streak.
 
-### 4. Pull request identifies affected files and records evidence
-- **Evidence:** All affected files are cataloged in the table above, with direct mappings and recorded verification outputs.
+## Test command and result
 
----
+Focused suite (deterministic fixtures: injected clock, in-memory tracker; no
+network, no Stellar SDK server construction):
 
-## Validation & Review Steps
-
-### Automated Test Execution
-Run the test suite from the repository root:
 ```bash
-npm test
+cd agent && node --test --import ts-node/register/transpile-only src/rpcRecovery.test.ts
 ```
-**Expected Result:** All blast radius security tests and transaction progress vocabulary tests pass (49 passing).  
-**Observed Result:** 49 passing (722ms).
 
-### Typecheck Verification
-Run TypeScript typecheck across root:
+Full agent runner (discovers and schedules the new suite automatically):
+
 ```bash
-npx tsc --noEmit
+cd agent && npm test
 ```
-**Expected Result:** Zero TypeScript errors.  
-**Observed Result:** Exited with code 0.
+
+**Result:** per the issue instructions, no tests were executed in this working
+session; the suites above are provided ready to run and are wired into the
+agent test discovery (`scripts/run-tests.cjs` picks up `src/rpcRecovery.test.ts`
+as a `node:test` suite because it uses `node:test`/`node:assert` only). Both
+commands must be executed in CI / review verification before merge; the
+expected outcome is all six cases in `rpcRecovery.test.ts` passing alongside
+the existing agent suites, with no behavior change for closed circuits.

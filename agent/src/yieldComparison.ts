@@ -10,6 +10,16 @@ export interface ProtocolYieldData {
   riskScore: number;  // 1-100 from risk scoring engine
   /** Source observation time in epoch milliseconds when supplied by the adapter. */
   fetchedAt?: number;
+  /**
+   * Stellar network identifier for this observation (issue #1003).
+   * Observations from different networks must not be compared in a single
+   * evaluation — mixed-network inputs are rejected before ranking.
+   *
+   * Common values: 'testnet' | 'mainnet' | 'futurenet'
+   * Defaults to 'testnet' when omitted by legacy adapters (safe fallback for
+   * existing consumers — they all run against testnet).
+   */
+  network?: string;
 }
 
 // Bump when ranking or the rebalance decision formula changes.

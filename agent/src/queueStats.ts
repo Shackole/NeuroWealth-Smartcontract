@@ -16,6 +16,7 @@ export interface QueueStats {
     waiting: number;
     failed: number;
   };
+  /** Age of the oldest currently waiting job; zero when no jobs are waiting. */
   oldestPendingAgeSeconds: number;
 }
 
@@ -37,6 +38,7 @@ interface QueueReader extends DeadLetterQueueReader {
 export async function readQueueStats(
   transactionQueue: QueueReader,
   deadLetterQueue: DeadLetterQueueReader,
+  now: () => number = Date.now,
 ): Promise<QueueStats> {
   const [waiting, active, completed, failed, delayed, isPaused, pendingJobs, waitingJobs, activeJobs] =
     await Promise.all([
@@ -46,7 +48,9 @@ export async function readQueueStats(
       transactionQueue.getFailedCount(),
       transactionQueue.getDelayedCount(),
       transactionQueue.isPaused(),
-      transactionQueue.getJobs(['waiting', 'delayed'], 0, 0),
+      // Load every waiting entry so a newer arrival cannot hide an older one.
+      // Delayed, active, completed, and failed jobs are not waiting jobs.
+      transactionQueue.getJobs(['waiting'], 0, -1),
       transactionQueue.getWaiting(),
       transactionQueue.getActive(),
     ]);
@@ -56,9 +60,9 @@ export async function readQueueStats(
     deadLetterQueue.getFailedCount(),
   ]);
 
-  const now = Date.now();
+  const nowMs = now();
   const oldestPendingAgeSeconds = pendingJobs.reduce(
-    (oldest, job) => Math.max(oldest, Math.max(0, now - job.timestamp) / 1000),
+    (oldest, job) => Math.max(oldest, Math.max(0, nowMs - job.timestamp) / 1000),
     0,
   );
   setQueueMetrics({

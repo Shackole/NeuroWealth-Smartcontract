@@ -27,7 +27,7 @@ import { normalizeProviderTimestamp } from './providerTimestamp';
 import { YieldComparisonEngine, ProtocolYieldData, type StrategyDecisionInputs } from './yieldComparison';
 import { rpcCall } from './rpcClient';
 import { recordSubmissionProviderSwitch } from './submissionMetrics';
-import { createSubmissionStatusLookup } from './transactionSubmission';
+import { createSubmissionStatusLookup, measureSubmissionLifecycle } from './transactionSubmission';
 
 // A 1,000% APY is the upper sanity bound for automated allocation inputs.
 const MAX_APY_DECIMAL = 10;
@@ -435,6 +435,27 @@ export class YieldCheckJob {
     }
     const currentApy = currentSnapshot.currentApy;
 
+    // Reject mixed-network observations before ranking (issue #1003).
+    // Cached and live quotes can originate from different deployment contexts;
+    // comparing them would corrupt the allocation decision.
+    const networkConflict = detectMixedNetworks(yieldSnapshots);
+    if (networkConflict) {
+      logger.warn({ jobId, diagnostic: networkConflict }, 'Mixed-network observations — skipping rebalance');
+      return {
+        jobId,
+        checkedAt,
+        currentProtocol,
+        currentApy,
+        bestProtocol: currentProtocol,
+        bestApy: currentApy,
+        rebalanceTriggered: false,
+        skipReason: 'mixed_network_observations',
+        deployedAmount: deployedAmountStroops,
+        error: networkConflict,
+      };
+    }
+    const currentApy = currentSnapshot.currentApy;
+
     captureInputs(this.engine.snapshotInputs(yieldSnapshots));
     const ranked = this.engine.rankOpportunities(yieldSnapshots).filter(
       (opportunity) => Number.isFinite(opportunity.netApy) && Number.isFinite(opportunity.riskAdjustedScore),
@@ -664,6 +685,34 @@ function isUncertainSubmissionError(error: string): boolean {
   return /timeout|timed out|socket|connection reset|network|unknown outcome|uncertain/i.test(error);
 }
 
+// ── Network isolation (issue #1003) ───────────────────────────────────────────
+
+/**
+ * Validate that all observations originate from the same network.
+ *
+ * Observations with no `network` field are treated as `'testnet'` (safe
+ * default for existing adapters).  Returns `null` when all observations agree,
+ * or a diagnostic string describing the conflict when they disagree.
+ */
+export function detectMixedNetworks(observations: readonly { protocolId: string; network?: string }[]): string | null {
+  if (observations.length === 0) return null;
+  const resolved = observations.map((o) => ({
+    protocolId: o.protocolId,
+    network: o.network ?? 'testnet',
+  }));
+  const networks = new Set(resolved.map((o) => o.network));
+  if (networks.size <= 1) return null;
+
+  const byNetwork: Record<string, string[]> = {};
+  for (const { protocolId, network } of resolved) {
+    (byNetwork[network] ??= []).push(protocolId);
+  }
+  const summary = Object.entries(byNetwork)
+    .map(([net, ids]) => `${net}: [${ids.join(', ')}]`)
+    .join('; ');
+  return `Mixed-network observations detected — refusing to rank: ${summary}`;
+}
+
 function withTimeout<T>(promise: Promise<T>, dependency: string, timeoutMs: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`${dependency} timed out after ${timeoutMs}ms`)), timeoutMs);
@@ -814,37 +863,39 @@ export function createProductionYieldCheckJob(pool: Pool): YieldCheckJob {
       prepared.sign(keypair);
       pendingRebalanceHash = prepared.hash().toString('hex');
 
-      const response = await measureRpcRoundTrip(
-        'submission',
-        () => server.sendTransaction(prepared),
-        (result) => result.status === 'PENDING' || result.status === 'DUPLICATE',
+      let txHash = pendingRebalanceHash;
+      const lifecycle = await measureSubmissionLifecycle(
+        () => measureRpcRoundTrip(
+          'submission',
+          () => server.sendTransaction(prepared),
+          (result) => result.status === 'PENDING' || result.status === 'DUPLICATE',
+        ),
+        async (response) => {
+          if (response.status === 'ERROR') {
+            pendingRebalanceHash = null;
+            throw new Error(`Rebalance transaction rejected: ${JSON.stringify(response.errorResult)}`);
+          }
+
+          txHash = response.hash;
+          pendingRebalanceHash = txHash || pendingRebalanceHash;
+          for (let i = 0; i < 30; i++) {
+            await new Promise((r) => setTimeout(r, 1000));
+            try {
+              const tx = await lookupSubmissionStatus(txHash);
+              if (tx.status === 'SUCCESS') { pendingRebalanceHash = null; return 'settled'; }
+              if (tx.status === 'FAILED') {
+                pendingRebalanceHash = null;
+                throw new Error(`Rebalance transaction failed on-chain: ${txHash}`);
+              }
+            } catch (e) {
+              if (i === 29) throw e;
+            }
+          }
+          throw new Error(`Transaction confirmation timed out; outcome uncertain: ${txHash}`);
+        },
       );
 
-      if (response.status === 'ERROR') {
-        pendingRebalanceHash = null;
-        throw new Error(`Rebalance transaction rejected: ${JSON.stringify(response.errorResult)}`);
-      }
-
-      // Poll for confirmation (up to 30s)
-      let txHash = response.hash;
-      pendingRebalanceHash = txHash || pendingRebalanceHash;
-      let confirmed = false;
-      for (let i = 0; i < 30; i++) {
-        await new Promise((r) => setTimeout(r, 1000));
-        try {
-          const tx = await lookupSubmissionStatus(txHash);
-          if (tx.status === 'SUCCESS') { confirmed = true; pendingRebalanceHash = null; break; }
-          if (tx.status === 'FAILED') {
-            pendingRebalanceHash = null;
-            throw new Error(`Rebalance transaction failed on-chain: ${txHash}`);
-          }
-        } catch (e) {
-          if (i === 29) throw e;
-        }
-      }
-
-      if (!confirmed) throw new Error(`Transaction confirmation timed out; outcome uncertain: ${txHash}`);
-
+      if (lifecycle.settlement !== 'settled') throw new Error(`Transaction confirmation timed out; outcome uncertain: ${txHash}`);
       return { txHash };
     },
     reconcileRebalance: async () => {

@@ -132,6 +132,8 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({ transact
   const tableId = useId();
   const firstNewRowId = useRef<string | null>(null);
   const firstNewRow = useRef<HTMLTableRowElement>(null);
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const toggleRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
   const assets = useMemo(() => [...new Set(transactions.map(transactionAsset))].sort(), [transactions]);
   const filteredTransactions = useMemo(
@@ -179,6 +181,17 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({ transact
     if (!nextRow) return;
     firstNewRowId.current = nextRow.id;
     setVisibleLimit(visibleCount + ROWS_PER_PAGE);
+  }
+
+  function toggleDetails(id: string) {
+    const isClosing = expandedIds.has(id);
+    setExpandedIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+    if (isClosing) queueMicrotask(() => toggleRefs.current.get(id)?.focus());
   }
 
   if (transactions.length === 0) {
@@ -285,6 +298,7 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({ transact
         <table id={tableId} className="w-full text-left border-collapse text-sm">
           <thead>
             <tr className="border-b border-slate-800 text-xs font-semibold text-slate-400 uppercase tracking-wider">
+              <th aria-hidden="true" className="w-8 py-3 px-2" />
               {ACTIVITY_COLUMNS.map(column => (
                 <th key={column} scope="col" className={`py-3 px-4 ${column === 'Status' ? 'text-right' : ''}`}>
                   {column}
@@ -295,17 +309,39 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({ transact
           {days.filter((day) => day.transactions.some((tx) => visibleIds.has(tx.id))).map((day) => (
             <tbody key={day.key} className="divide-y divide-slate-800/60 font-mono text-xs">
               <tr>
-                <th scope="rowgroup" colSpan={ACTIVITY_COLUMNS.length} className="bg-slate-800/30 px-4 py-2 font-sans text-slate-200">
+                <th scope="rowgroup" colSpan={ACTIVITY_COLUMNS.length + 1} className="bg-slate-800/30 px-4 py-2 font-sans text-slate-200">
                   {day.instant ? dateFormatter.format(day.instant) : 'Unknown date'}
                 </th>
               </tr>
-              {day.transactions.filter((tx) => visibleIds.has(tx.id)).map((tx) => (
+              {day.transactions.filter((tx) => visibleIds.has(tx.id)).map((tx) => {
+                const expanded = expandedIds.has(tx.id);
+                const toggleId = `${tableId}-toggle-${tx.id}`;
+                const detailId = `${tableId}-detail-${tx.id}`;
+                return (
+                <React.Fragment key={tx.id}>
                 <tr
-                  key={tx.id}
                   ref={tx.id === firstNewRowId.current ? firstNewRow : undefined}
                   tabIndex={-1}
                   className="hover:bg-slate-900/40 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-500"
                 >
+                  <td className="py-3 px-2">
+                    <button
+                      id={toggleId}
+                      ref={(element) => {
+                        if (element) toggleRefs.current.set(tx.id, element);
+                        else toggleRefs.current.delete(tx.id);
+                      }}
+                      data-tx-id={tx.id}
+                      type="button"
+                      aria-expanded={expanded}
+                      aria-controls={detailId}
+                      aria-label={`${expanded ? 'Collapse' : 'Expand'} details for transaction ${tx.txHash || tx.id}`}
+                      onClick={() => toggleDetails(tx.id)}
+                      className="rounded p-1 text-slate-400 hover:bg-slate-700 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                    >
+                      <ChevronDown size={14} aria-hidden="true" className={expanded ? 'rotate-180' : ''} />
+                    </button>
+                  </td>
                   <td className="py-3 px-4">
                     <div className="flex items-center gap-2">
                       {tx.type === 'deposit' && (
@@ -347,7 +383,31 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({ transact
                     </span>
                   </td>
                 </tr>
-              ))}
+                {expanded && (
+                  <tr id={detailId} role="region" aria-labelledby={toggleId}>
+                    <td />
+                    <td colSpan={ACTIVITY_COLUMNS.length} className="bg-slate-900/30 px-4 pb-4 pt-1">
+                      <div className="space-y-3 rounded-xl border border-slate-700/50 bg-slate-800/40 p-4 text-xs font-sans">
+                        <h4 className="text-sm font-semibold text-slate-300">Transaction details</h4>
+                        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
+                          <dt className="text-slate-400">Hash</dt>
+                          <dd data-testid={`tx-hash-${tx.id}`} className="break-all font-mono text-white">{tx.txHash || '—'}</dd>
+                          <dt className="text-slate-400">Type</dt>
+                          <dd className="capitalize text-slate-200">{tx.type}</dd>
+                          <dt className="text-slate-400">Amount</dt>
+                          <dd className="font-semibold text-white">{tx.amount.toLocaleString()} {transactionAsset(tx)}</dd>
+                          <dt className="text-slate-400">Status</dt>
+                          <dd className="capitalize text-emerald-400">{tx.status}</dd>
+                          <dt className="text-slate-400">Timestamp</dt>
+                          <dd className="text-slate-200">{tx.timestamp}</dd>
+                        </dl>
+                        <ActivityTransactionLink hash={tx.txHash} network={network} />
+                      </div>
+                    </td>
+                  </tr>
+                )}
+                </React.Fragment>
+              );})}
             </tbody>
           ))}
         </table>

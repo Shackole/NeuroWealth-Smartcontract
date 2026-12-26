@@ -8,16 +8,17 @@
  *   DECIMAL_PLACES = 7  →  1 USDC = 10_000_000 stroops
  */
 
+import { stellarConfig } from '@/lib/stellarConfig';
 import {
   rpc as SorobanRpc,
   TransactionBuilder,
-  Networks,
   Contract,
   Address,
   nativeToScVal,
   scValToNative,
 } from '@stellar/stellar-sdk';
 
+import { formatUnitsToAmount } from './amountCodec';
 import { getExplorerUrl } from './explorer';
 import { signWithFreighter } from '@/lib/freighter';
 import type { Strategy } from '@/lib/depositSchema';
@@ -26,13 +27,7 @@ export { translateVaultError as humanizeError } from '@/lib/vaultErrors';
 export const DECIMAL_PLACES = 7;
 export const STROOP = 10 ** DECIMAL_PLACES; // 1 USDC in raw units
 
-const RPC_URL =
-  process.env.NEXT_PUBLIC_SOROBAN_RPC_URL || 'https://soroban-testnet.stellar.org';
-const NETWORK_PASSPHRASE =
-  process.env.NEXT_PUBLIC_SOROBAN_NETWORK_PASSPHRASE || Networks.TESTNET;
-const VAULT_CONTRACT_ID =
-  process.env.NEXT_PUBLIC_VAULT_CONTRACT_ID ||
-  'CDLZFC3SYJYD7M6LJEFAPCHRLHAFKP6WYTHRF3EGO5CYD3EP4GZGM37T';
+const { rpcUrl: RPC_URL, passphrase: NETWORK_PASSPHRASE, vaultId: VAULT_CONTRACT_ID } = stellarConfig;
 
 /** Build an explorer link for the same network used to submit vault transactions. */
 export function explorerUrl(txHash: string): string | undefined {
@@ -78,7 +73,7 @@ function getContract() {
  * to the vault balance.
  */
 export async function fetchUsdcWalletBalance(publicKey: string): Promise<number> {
-  const usdcTokenId = process.env.NEXT_PUBLIC_USDC_TOKEN_CONTRACT_ID;
+  const usdcTokenId = stellarConfig.tokenId;
 
   if (!usdcTokenId) {
     try {
@@ -121,29 +116,33 @@ export async function fetchUsdcWalletBalance(publicKey: string): Promise<number>
 /** Fetch the user's vault balance (deposited USDC). */
 export async function getVaultBalance(publicKey: string): Promise<number> {
   try {
-    const server = getServer();
-    const account = await server.getAccount(publicKey);
-    const contract = getContract();
-
-    const tx = new TransactionBuilder(account, {
-      fee: '100',
-      networkPassphrase: NETWORK_PASSPHRASE,
-    })
-      .addOperation(
-        contract.call('get_balance', new Address(publicKey).toScVal()),
-      )
-      .setTimeout(30)
-      .build();
-
-    const sim = await server.simulateTransaction(tx);
-    if (SorobanRpc.Api.isSimulationError(sim)) return 0;
-    const result = (sim as SorobanRpc.Api.SimulateTransactionSuccessResponse).result;
-    if (!result) return 0;
-    const raw = scValToNative(result.retval) as bigint;
-    return fromRawUnits(raw);
+    return fromRawUnits(await readVaultBalance(publicKey));
   } catch {
     return 0;
   }
+}
+
+async function readVaultBalance(publicKey: string): Promise<bigint> {
+  const server = getServer();
+  const account = await server.getAccount(publicKey);
+  const contract = getContract();
+
+  const tx = new TransactionBuilder(account, {
+    fee: '100',
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(
+      contract.call('get_balance', new Address(publicKey).toScVal()),
+    )
+    .setTimeout(30)
+    .build();
+
+  const sim = await server.simulateTransaction(tx);
+  if (SorobanRpc.Api.isSimulationError(sim)) throw new Error('Vault balance unavailable');
+  const result = (sim as SorobanRpc.Api.SimulateTransactionSuccessResponse).result;
+  if (!result) throw new Error('Missing vault balance');
+  const raw = scValToNative(result.retval) as bigint;
+  return raw;
 }
 
 // ─── Preview shares ───────────────────────────────────────────────────────────
@@ -188,7 +187,7 @@ export async function previewDepositToShares(
 }
 
 /** Simulate preview_withdraw against Soroban and return shares to be burned. */
-export async function previewWithdrawShares(publicKey: string, amountUsdc: number): Promise<number> {
+export async function previewWithdrawShares(publicKey: string, units: bigint): Promise<bigint> {
   const server = getServer();
   const account = await server.getAccount(publicKey);
   const tx = new TransactionBuilder(account, {
@@ -197,7 +196,7 @@ export async function previewWithdrawShares(publicKey: string, amountUsdc: numbe
   })
     .addOperation(getContract().call(
       'preview_withdraw',
-      nativeToScVal(toRawUnits(amountUsdc), { type: 'i128' }),
+      nativeToScVal(units, { type: 'i128' }),
     ))
     .setTimeout(30)
     .build();
@@ -207,7 +206,9 @@ export async function previewWithdrawShares(publicKey: string, amountUsdc: numbe
   }
   const result = (simulation as SorobanRpc.Api.SimulateTransactionSuccessResponse).result;
   if (!result) throw new Error('Withdrawal preview returned no result');
-  return fromRawUnits(scValToNative(result.retval) as bigint);
+  const shares = scValToNative(result.retval);
+  if (typeof shares !== 'bigint' || shares <= 0n) throw new Error('Invalid vault share estimate');
+  return shares;
 }
 
 // ─── Build + sign helpers ─────────────────────────────────────────────────────
@@ -242,7 +243,7 @@ async function buildAndSignTx(
   const xdr = prepared.toXDR();
 
   // Sign with Freighter (non-custodial — private key stays in extension)
-  const signedXdr = await signWithFreighter(xdr, NETWORK_PASSPHRASE);
+  const signedXdr = await signWithFreighter(xdr, NETWORK_PASSPHRASE, publicKey);
   if (!signedXdr) {
     throw new Error('Transaction was rejected or Freighter signing failed');
   }
@@ -267,6 +268,10 @@ async function submitAndConfirm(signedXdr: string): Promise<string> {
         ? `Transaction failed: ${JSON.stringify(errResult)}`
         : 'Transaction submission failed',
     );
+  }
+
+  if (sendResp.status === 'TRY_AGAIN_LATER') {
+    throw new Error('Stellar RPC is busy. Please try again later.');
   }
 
   // Poll until confirmed (up to 30s)
@@ -299,11 +304,11 @@ async function submitAndConfirm(signedXdr: string): Promise<string> {
 /** Submit a real partial or full withdrawal and wait for ledger confirmation. */
 export async function executeWithdrawal(
   publicKey: string,
-  amountUsdc: number,
+  units: bigint,
   withdrawAll: boolean,
-): Promise<{ txHash: string; newBalance: number }> {
+): Promise<{ txHash: string; newBalance: string | null }> {
   if (!publicKey) throw new Error('Connect the wallet that owns this vault position.');
-  if (!withdrawAll && (!Number.isFinite(amountUsdc) || amountUsdc <= 0)) {
+  if (units <= 0n) {
     throw new Error('Enter a withdrawal amount greater than zero.');
   }
   const contract = getContract();
@@ -312,14 +317,62 @@ export async function executeWithdrawal(
     : contract.call(
       'withdraw',
       new Address(publicKey).toScVal(),
-      nativeToScVal(toRawUnits(amountUsdc), { type: 'i128' }),
+      nativeToScVal(units, { type: 'i128' }),
     );
   const signedXdr = await buildAndSignTx(publicKey, operation);
   const txHash = await submitAndConfirm(signedXdr);
-  return { txHash, newBalance: await getVaultBalance(publicKey) };
+  // A read failure after ledger success must never prompt a second withdrawal.
+  try {
+    return { txHash, newBalance: formatUnitsToAmount(await readVaultBalance(publicKey)) };
+  } catch {
+    return { txHash, newBalance: null };
+  }
 }
 
 // ─── Deposit flow ─────────────────────────────────────────────────────────────
+
+class DepositLimitError extends Error {}
+
+function formatLimit(raw: bigint) {
+  const value = raw > 0n ? raw : 0n;
+  return `${value / 10000000n}.${String(value % 10000000n).padStart(7, '0')} USDC`;
+}
+
+// Simulate read-only getters with the same account, network and vault as the write.
+async function checkDepositLimits(publicKey: string, amount: bigint) {
+  const server = getServer();
+  const contract = getContract();
+
+  async function read(method: string) {
+    // TransactionBuilder increments the source sequence, so use separate accounts.
+    const account = await server.getAccount(publicKey);
+    const args = method === 'get_balance' ? [new Address(publicKey).toScVal()] : [];
+    const tx = new TransactionBuilder(account, {
+      fee: '100', networkPassphrase: NETWORK_PASSPHRASE,
+    }).addOperation(contract.call(method, ...args)).setTimeout(30).build();
+    const sim = await server.simulateTransaction(tx);
+    if (!SorobanRpc.Api.isSimulationSuccess(sim) || !sim.result) throw new Error(method);
+    const value = scValToNative(sim.result.retval);
+    if (typeof value !== 'bigint' || value < 0n) throw new Error(method);
+    return value;
+  }
+
+  const [min, max, userCap, balance, tvlCap, assets] = await Promise.all([
+    read('get_min_deposit'), read('get_max_deposit'), read('get_user_deposit_cap'),
+    read('get_balance'), read('get_tvl_cap'), read('get_total_assets'),
+  ]).catch(() => {
+    throw new DepositLimitError('Cannot verify current deposit limits. Try again before signing.');
+  });
+
+  if (amount < min) throw new DepositLimitError(`Minimum deposit is ${formatLimit(min)}.`);
+  const limits = [{ label: 'Per-transaction maximum', remaining: max }];
+  if (userCap > 0n) limits.push({ label: 'User deposit cap', remaining: userCap - balance });
+  if (tvlCap > 0n) limits.push({ label: 'Vault TVL cap', remaining: tvlCap - assets });
+  const limit = limits.reduce((a, b) => a.remaining <= b.remaining ? a : b);
+  if (amount > limit.remaining) {
+    throw new DepositLimitError(`${limit.label} allows up to ${formatLimit(limit.remaining)} now.`);
+  }
+}
 
 export interface DepositResult {
   strategyHash?: string;
@@ -335,11 +388,18 @@ export interface DepositResult {
  */
 export async function executeDeposit(
   publicKey: string,
-  amountUsdc: number,
+  amountUsdc: string,
   strategy: Strategy,
 ): Promise<DepositResult> {
   const contract = getContract();
-  const rawAmount = toRawUnits(amountUsdc);
+  const input = amountUsdc.trim();
+  if (!/^\d+(?:\.\d{1,7})?$/.test(input)) {
+    throw new DepositLimitError('Enter a USDC amount with up to seven decimal places.');
+  }
+  const [whole, fraction = ''] = input.split('.');
+  const rawAmount = BigInt(whole + fraction.padEnd(7, '0'));
+  if (rawAmount <= 0n) throw new DepositLimitError('Deposit must be positive.');
+  await checkDepositLimits(publicKey, rawAmount);
   const strategySymbol = strategyToSymbol(strategy);
 
   // ── 1. Set user strategy ──────────────────────────────────────────────────
@@ -353,6 +413,7 @@ export async function executeDeposit(
   const strategyHash = await submitAndConfirm(strategyXdr);
 
   // ── 2. Deposit into vault ─────────────────────────────────────────────────
+  await checkDepositLimits(publicKey, rawAmount);
   const depositOp = contract.call(
     'deposit',
     new Address(publicKey).toScVal(),
@@ -363,4 +424,15 @@ export async function executeDeposit(
   const depositHash = await submitAndConfirm(depositXdr);
 
   return { strategyHash, depositHash };
+}
+
+// ─── Human-readable error messages ───────────────────────────────────────────
+
+/**
+ * Translate raw contract / SDK error messages into user-friendly strings.
+ */
+export function humanizeError(error: unknown): string {
+  if (error instanceof DepositLimitError) return error.message;
+  const presentation = getVaultErrorPresentation(error);
+  return `${presentation.message} ${presentation.action}`;
 }

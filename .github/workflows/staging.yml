@@ -80,7 +80,9 @@ jobs:
         env:
           STAGING_DEPLOYER_SECRET_KEY: ${{ secrets.STAGING_DEPLOYER_SECRET_KEY }}
           STAGING_CONTRACTS_FILE: ${{ runner.temp }}/staging-contracts.env
-        run: ./scripts/deploy-staging.sh
+        run: |
+          ./scripts/deploy-staging.sh
+          cp neurowealth-vault/target/wasm32-unknown-unknown/release/neurowealth_vault.wasm "$RUNNER_TEMP/"
 
       - name: Upload staging contract configuration
         uses: actions/upload-artifact@v7
@@ -89,6 +91,7 @@ jobs:
           path: |
             ${{ runner.temp }}/staging-contracts.env
             ${{ runner.temp }}/staging-contracts.env.manifest.json
+            ${{ runner.temp }}/neurowealth_vault.wasm
           retention-days: 30
 
   deploy-services:
@@ -105,6 +108,12 @@ jobs:
         with:
           name: staging-contracts
           path: ${{ runner.temp }}/staging
+
+      - name: Verify downloaded vault before promoting services
+        run: |
+          bash scripts/verify-deployment.sh \
+            --manifest "$RUNNER_TEMP/staging/staging-contracts.env.manifest.json" \
+            --environment staging --wasm "$RUNNER_TEMP/staging/neurowealth_vault.wasm"
 
       - uses: actions/setup-node@v7
         with:
@@ -131,14 +140,25 @@ jobs:
             --build-env NEXT_PUBLIC_VAULT_CONTRACT_ID="$NEXT_PUBLIC_VAULT_CONTRACT_ID"
 
       - name: Deploy agent to Railway staging service
+        id: deploy-agent
         env:
           RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
           RAILWAY_STAGING_SERVICE: ${{ vars.RAILWAY_STAGING_SERVICE }}
         run: |
           set -euo pipefail
           npm install --global @railway/cli
+          rollout_started_at_ms="$(date +%s%3N)"
+          echo "rollout_started_at_ms=$rollout_started_at_ms" >> "$GITHUB_OUTPUT"
           railway up agent --service "$RAILWAY_STAGING_SERVICE" \
             --environment staging --ci
+
+      - name: Verify staging agent readiness
+        env:
+          DEPLOYMENT_BASE_URL: ${{ secrets.RAILWAY_PROJECT_URL_STAGING }}
+          ROLLOUT_STARTED_AT_MS: ${{ steps.deploy-agent.outputs.rollout_started_at_ms }}
+          MAX_RETRIES: '30'
+          RETRY_DELAY: '10'
+        run: bash scripts/wait-for-agent-readiness.sh
 
   staging-e2e:
     name: Run Playwright against staging

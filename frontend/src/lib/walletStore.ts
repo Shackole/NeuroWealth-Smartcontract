@@ -1,5 +1,6 @@
 'use client';
 
+import { stellarConfig } from '@/lib/stellarConfig';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
@@ -24,8 +25,7 @@ export interface WalletState {
   disconnect: () => void;
 }
 
-const EXPECTED_NETWORK: NetworkType =
-  (process.env.NEXT_PUBLIC_STELLAR_NETWORK as NetworkType) ?? 'testnet';
+const EXPECTED_NETWORK: NetworkType = stellarConfig.network;
 
 export const useWalletStore = create<WalletState>()(
   persist(

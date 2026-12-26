@@ -6,7 +6,13 @@
  */
 
 import { Router, Request, Response } from 'express';
-import { decodeQueueCursor, paginateQueueJobs, type QueueJobKey } from './queuePagination';
+import {
+  decodeQueueCursor,
+  filterQueueJobsByTime,
+  paginateQueueJobs,
+  parseQueueTimeRange,
+  type QueueJobKey,
+} from './queuePagination';
 import Bull from 'bull';
 import { readQueueStats, QUEUE_NAME, DLQ_NAME } from './queueStats';
 import logger from './logger';
@@ -22,15 +28,28 @@ export function createQueueMonitor(redisUrl: string) {
   }
 
   /**
-   * GET /api/queue/jobs?queue=transactions&limit=50&cursor=...
+   * GET /api/queue/jobs?queue=transactions&limit=50&cursor=...&startTime=...&endTime=...
    * Supports transactions and dead-letter queues. Reuse the cursor with the same
    * queue to continue in descending enqueue timestamp and job ID order.
+   * startTime and endTime are optional Unix millisecond timestamps; startTime is
+   * inclusive and endTime is exclusive. Bounds are applied before cursor pagination.
    */
   queueRouter.get('/api/queue/jobs', async (req: Request, res: Response) => {
-    const { queue = 'transactions', cursor, limit: rawLimit = '50' } = req.query;
+    const { queue = 'transactions', cursor, limit: rawLimit = '50', startTime, endTime } = req.query;
     if ((queue !== 'transactions' && queue !== 'dead-letter') ||
         typeof rawLimit !== 'string' || !/^(?:[1-9][0-9]?|100)$/.test(rawLimit)) {
       res.status(400).json({ error: 'Invalid queue or limit (expected 1–100)' });
+      return;
+    }
+
+    const timeRange = parseQueueTimeRange(startTime, endTime);
+    if (!timeRange) {
+      res.status(400).json({
+        error: {
+          code: 'INVALID_QUEUE_TIME_RANGE',
+          message: 'startTime and endTime must be non-negative integer Unix milliseconds with startTime < endTime',
+        },
+      });
       return;
     }
 
@@ -55,7 +74,7 @@ export function createQueueMonitor(redisUrl: string) {
         timestamp,
         type: data.type,
       }));
-      res.json(paginateQueueJobs(jobs, Number(rawLimit), after));
+      res.json(paginateQueueJobs(filterQueueJobsByTime(jobs, timeRange), Number(rawLimit), after));
     } catch (err) {
       logger.error({ err, queue }, 'Failed to list queue jobs');
       res.status(503).json({ error: 'Queue listing unavailable' });

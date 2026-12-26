@@ -1,6 +1,8 @@
 name: Database Backup
 
 on:
+  pull_request:
+    paths: [".github/workflows/db-backup.yml", "scripts/backup/**"]
   schedule:
     # Run daily at 02:00 UTC
     - cron: '0 2 * * *'
@@ -14,7 +16,18 @@ on:
         options: ['true', 'false']
 
 jobs:
+  size-fixture:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash scripts/backup/fixture-size.sh
+
   backup:
+    if: github.event_name != 'pull_request'
+    concurrency: database-backup
     name: Backup PostgreSQL Database
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -38,6 +51,7 @@ jobs:
       - name: Run backup
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_MIN_PERCENT: ${{ vars.BACKUP_MIN_PERCENT || '50' }}
           BACKUP_S3_BUCKET: ${{ secrets.BACKUP_S3_BUCKET }}
           BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
           AWS_DEFAULT_REGION: ${{ secrets.AWS_DEFAULT_REGION || 'us-east-1' }}

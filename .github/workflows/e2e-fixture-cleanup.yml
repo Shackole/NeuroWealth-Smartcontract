@@ -1,16 +1,42 @@
 name: E2E Fixture Cleanup
 
 on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Inspect or remove runs at least seven days old
+        type: choice
+        options: [preview, execute]
+        required: true
+        default: preview
   pull_request:
     paths:
       - '.github/workflows/e2e-fixture-cleanup.yml'
       - 'scripts/e2e-devnet.sh'
+      - 'scripts/e2e-retention.py'
 
 permissions:
   contents: read
 
 jobs:
+  retention:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    # Set E2E_FIXTURE_RUNNER to the trusted Linux runner label holding the
+    # dedicated cache. Fresh hosted runners normally have zero fixtures.
+    runs-on: ${{ vars.E2E_FIXTURE_RUNNER || 'ubuntu-latest' }}
+    concurrency: e2e-fixture-retention
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Summarize expired fixtures and apply selected mode
+        env:
+          MODE: ${{ inputs.mode }}
+          E2E_FIXTURE_ROOT: ${{ vars.E2E_FIXTURE_ROOT }}
+        run: python3 scripts/e2e-retention.py "$MODE"
+
   cleanup-retry:
+    if: github.event_name == 'pull_request'
     name: Rehearse fixture cleanup offline
     runs-on: ubuntu-latest
     steps:
@@ -27,3 +53,30 @@ jobs:
           grep -F 'fixture_cleanup run_id=interrupted outcome=removed ' "$E2E_FIXTURE_ROOT/first.log"
           grep -F 'fixture_cleanup run_id=interrupted outcome=already_absent ' "$E2E_FIXTURE_ROOT/retry.log"
           [[ ! -e "$E2E_FIXTURE_ROOT/interrupted" && -d "$E2E_FIXTURE_ROOT/other-run" ]]
+      - name: Compare preview and execution at a fixed clock
+        shell: bash
+        run: |
+          sandbox="$(mktemp -d)"
+          trap 'rm -rf -- "$sandbox"' EXIT
+          export E2E_FIXTURE_ROOT="$sandbox/runs"
+          root="$E2E_FIXTURE_ROOT"
+          mkdir -p "$root"/{old,boundary,recent,ignore.me}
+          touch "$root/old/identity"
+          ln -s old "$root/link"
+          touch -d @1000000000 "$root"/{old,ignore.me}
+          touch -d @1000000001 "$root/boundary"
+          touch -d @1000000002 "$root/recent"
+          snapshot() { find "$root" -printf '%P %y %T@ %s\n' | sort; }
+          snapshot > "$sandbox/before"
+          python3 scripts/e2e-retention.py preview --now 1000604801 > "$sandbox/preview"
+          snapshot > "$sandbox/after"
+          diff -u "$sandbox/before" "$sandbox/after"
+          grep -F 'eligible=2 ' "$sandbox/preview"
+          python3 scripts/e2e-retention.py execute --now 1000604801 > "$sandbox/execute"
+          printf 'candidate=boundary\ncandidate=old\n' > "$sandbox/expected"
+          for mode in preview execute; do
+            grep '^candidate=' "$sandbox/$mode" > "$sandbox/actual"
+            diff -u "$sandbox/expected" "$sandbox/actual"
+          done
+          [[ ! -e "$root/old" && ! -e "$root/boundary" ]]
+          [[ -d "$root/recent" && -L "$root/link" && -d "$root/ignore.me" ]]

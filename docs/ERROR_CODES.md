@@ -12,74 +12,76 @@ identified on-chain as `Error(Contract, #N)` where `N` is the numeric code.
 
 ## Quick-Reference Table
 
+See the [caller action lookup](../ERROR_STYLE_GUIDE.md#contract-error-codes) for both definitions of shared codes 77–79 and guidance on unknown codes.
+
 | Code | Variant | Category | Caller |
 | ---: | ------- | -------- | ------ |
-| 4  | `AlreadyInitialized`              | System       | — |
-| 5  | `UnauthorizedDeployer`            | System       | — |
-| 6  | `SharesToMintMustBePositive`      | System       | — |
-| 7  | `InsufficientLiquidity`           | System       | User |
-| 8  | `InsufficientShares`              | User         | User |
-| 9  | `NoAssetsToWithdraw`              | System       | User |
-| 10 | `SharesToBurnMustBePositive`      | System       | — |
-| 11 | `InsufficientSharesForAmount`     | User         | User |
-| 12 | `NoSharesToWithdraw`              | User         | User |
-| 13 | `NoLiquidityAvailable`            | System       | User |
-| 14 | `NoAssetsToReturn`                | System       | User |
-| 15 | `NoSharesToBurn`                  | System       | — |
-| 16 | `MinOutMustBeNonNegative`         | Agent        | Agent |
-| 17 | `UnsupportedProtocol`             | Agent        | Agent |
-| 18 | `BlendPoolNotConfigured`          | Owner        | Agent |
-| 19 | `OnlyOwnerCanPause`               | Owner        | Owner |
-| 20 | `OnlyOwnerCanUnpause`             | Owner        | Owner |
-| 21 | `NotPaused`                       | Owner        | Owner |
-| 22 | `OnlyOwnerCanEmergencyPause`      | Owner        | Owner |
-| 23 | `TvlCapCannotBeNegative`          | Owner        | Owner |
-| 24 | `UserDepositCapCannotBeNegative`  | Owner        | Owner |
-| 25 | `TvlCapBelowUserDepositCap`       | Owner        | Owner |
-| 28 | `OnlyOwnerCanConfigurePool`       | Owner        | Owner |
-| 29 | `CallerIsNotPendingOwner`         | Owner        | — |
-| 30 | `OnlyAgentCanUpdateTotalAssets`   | Agent        | Agent |
-| 31 | `TotalAssetsDecreaseNotAllowed`   | Agent        | Agent |
-| 32 | `DecreaseExceedsMaximumAllowedBps`| Agent        | Agent |
-| 33 | `InsufficientBalanceForAssets`    | Agent        | Agent |
-| 34 | `CallerIsNotOwner`                | Owner        | Owner |
-| 35 | `Paused`                          | System       | User/Agent |
-| 36 | `NotInitialized`                  | System       | — |
-| 37 | `AmountMustBePositive`            | User         | User |
-| 38 | `BelowMinimumDeposit`             | User         | User |
-| 39 | `MaximumDepositExceeded`          | User         | User |
-| 40 | `ExceedsUserDepositCap`           | User         | User |
-| 41 | `ExceedsTvlCap`                   | User         | User |
-| 42 | `MinOutNotMet`                    | Agent        | Agent |
-| 43 | `RebalanceCooldownActive`         | Agent        | Agent |
-| 44 | `ApprovalTtlTooLow`               | Owner        | Owner |
-| 45 | `ApprovalTtlTooHigh`              | Owner        | Owner |
-| 46 | `DexPoolNotConfigured`            | Owner        | Agent |
-| 47 | `InvalidStrategy`                 | User         | User |
-| 48 | `TimelockAlreadyPending`          | Owner        | Owner |
-| 49 | `NoTimelockPending`               | Owner        | Owner |
-| 50 | `TimelockNotExpired`              | Owner        | Owner |
-| 62 | `DeployerCannotBeZeroAddress`     | System       | — |
-| 63 | `OwnerCannotBeZeroAddress`        | System       | — |
-| 64 | `AgentCannotBeZeroAddress`        | System       | — |
-| 65 | `UsdcTokenCannotBeZeroAddress`    | System       | — |
-| 66 | `MaximumDepositExceedsCeiling`    | Owner        | Owner |
-| 67 | `MigrationPaused`                 | Owner        | User |
-| 68 | `InvalidMigrationTarget`          | Owner        | User |
-| 69 | `NoSharesToMigrate`               | User         | User |
-| 70 | `SharesAlreadyLocked`             | User         | User |
-| 71 | `LockPeriodNotEnded`              | User         | User |
-| 72 | `InvalidLockDuration`             | User         | User |
-| 73 | `InsufficientUnlockedShares`      | User         | User |
-| 74 | `EmergencyWithdrawalNotAllowed`   | User         | User |
-| 75 | `HoldingPeriodNotElapsed`         | User         | User |
-| 76 | `InvalidHoldingPeriod`            | Owner        | Owner |
-| 77 | `InvalidAllocation` / `RateLimitExceeded`          | Agent / User | Agent/User |
-| 78 | `MultiProtocolNotEnabled` / `InvalidRateLimitCategory` | Agent / Owner | Agent/Owner |
-| 79 | `MultiProtocolEnabledError` / `InvalidRateLimitConfig` | Agent / Owner | Agent/Owner |
-| 80 | `BatchSizeExceeded`               | User         | User |
-| 81 | `ProtocolAdapterNotConfigured`    | Owner        | Agent |
-| 82 | `ProtocolNotWhitelisted`          | Owner        | Agent |
+| [4](../neurowealth-vault/contracts/vault/src/lib.rs#L187) | `AlreadyInitialized`              | System       | — |
+| [5](../neurowealth-vault/contracts/vault/src/lib.rs#L189) | `UnauthorizedDeployer`            | System       | — |
+| [6](../neurowealth-vault/contracts/vault/src/lib.rs#L191) | `SharesToMintMustBePositive`      | System       | — |
+| [7](../neurowealth-vault/contracts/vault/src/lib.rs#L193) | `InsufficientLiquidity`           | System       | User |
+| [8](../neurowealth-vault/contracts/vault/src/lib.rs#L195) | `InsufficientShares`              | User         | User |
+| [9](../neurowealth-vault/contracts/vault/src/lib.rs#L197) | `NoAssetsToWithdraw`              | System       | User |
+| [10](../neurowealth-vault/contracts/vault/src/lib.rs#L199) | `SharesToBurnMustBePositive`      | System       | — |
+| [11](../neurowealth-vault/contracts/vault/src/lib.rs#L201) | `InsufficientSharesForAmount`     | User         | User |
+| [12](../neurowealth-vault/contracts/vault/src/lib.rs#L203) | `NoSharesToWithdraw`              | User         | User |
+| [13](../neurowealth-vault/contracts/vault/src/lib.rs#L205) | `NoLiquidityAvailable`            | System       | User |
+| [14](../neurowealth-vault/contracts/vault/src/lib.rs#L207) | `NoAssetsToReturn`                | System       | User |
+| [15](../neurowealth-vault/contracts/vault/src/lib.rs#L209) | `NoSharesToBurn`                  | System       | — |
+| [16](../neurowealth-vault/contracts/vault/src/lib.rs#L211) | `MinOutMustBeNonNegative`         | Agent        | Agent |
+| [17](../neurowealth-vault/contracts/vault/src/lib.rs#L213) | `UnsupportedProtocol`             | Agent        | Agent |
+| [18](../neurowealth-vault/contracts/vault/src/lib.rs#L215) | `BlendPoolNotConfigured`          | Owner        | Agent |
+| [19](../neurowealth-vault/contracts/vault/src/lib.rs#L217) | `OnlyOwnerCanPause`               | Owner        | Owner |
+| [20](../neurowealth-vault/contracts/vault/src/lib.rs#L219) | `OnlyOwnerCanUnpause`             | Owner        | Owner |
+| [21](../neurowealth-vault/contracts/vault/src/lib.rs#L221) | `NotPaused`                       | Owner        | Owner |
+| [22](../neurowealth-vault/contracts/vault/src/lib.rs#L223) | `OnlyOwnerCanEmergencyPause`      | Owner        | Owner |
+| [23](../neurowealth-vault/contracts/vault/src/lib.rs#L225) | `TvlCapCannotBeNegative`          | Owner        | Owner |
+| [24](../neurowealth-vault/contracts/vault/src/lib.rs#L227) | `UserDepositCapCannotBeNegative`  | Owner        | Owner |
+| [25](../neurowealth-vault/contracts/vault/src/lib.rs#L229) | `TvlCapBelowUserDepositCap`       | Owner        | Owner |
+| [28](../neurowealth-vault/contracts/vault/src/lib.rs#L231) | `OnlyOwnerCanConfigurePool`       | Owner        | Owner |
+| [29](../neurowealth-vault/contracts/vault/src/lib.rs#L233) | `CallerIsNotPendingOwner`         | Owner        | — |
+| [30](../neurowealth-vault/contracts/vault/src/lib.rs#L235) | `OnlyAgentCanUpdateTotalAssets`   | Agent        | Agent |
+| [31](../neurowealth-vault/contracts/vault/src/lib.rs#L237) | `TotalAssetsDecreaseNotAllowed`   | Agent        | Agent |
+| [32](../neurowealth-vault/contracts/vault/src/lib.rs#L239) | `DecreaseExceedsMaximumAllowedBps`| Agent        | Agent |
+| [33](../neurowealth-vault/contracts/vault/src/lib.rs#L241) | `InsufficientBalanceForAssets`    | Agent        | Agent |
+| [34](../neurowealth-vault/contracts/vault/src/lib.rs#L243) | `CallerIsNotOwner`                | Owner        | Owner |
+| [35](../neurowealth-vault/contracts/vault/src/lib.rs#L245) | `Paused`                          | System       | User/Agent |
+| [36](../neurowealth-vault/contracts/vault/src/lib.rs#L247) | `NotInitialized`                  | System       | — |
+| [37](../neurowealth-vault/contracts/vault/src/lib.rs#L249) | `AmountMustBePositive`            | User         | User |
+| [38](../neurowealth-vault/contracts/vault/src/lib.rs#L251) | `BelowMinimumDeposit`             | User         | User |
+| [39](../neurowealth-vault/contracts/vault/src/lib.rs#L253) | `MaximumDepositExceeded`          | User         | User |
+| [40](../neurowealth-vault/contracts/vault/src/lib.rs#L255) | `ExceedsUserDepositCap`           | User         | User |
+| [41](../neurowealth-vault/contracts/vault/src/lib.rs#L257) | `ExceedsTvlCap`                   | User         | User |
+| [42](../neurowealth-vault/contracts/vault/src/lib.rs#L259) | `MinOutNotMet`                    | Agent        | Agent |
+| [43](../neurowealth-vault/contracts/vault/src/lib.rs#L261) | `RebalanceCooldownActive`         | Agent        | Agent |
+| [44](../neurowealth-vault/contracts/vault/src/lib.rs#L263) | `ApprovalTtlTooLow`               | Owner        | Owner |
+| [45](../neurowealth-vault/contracts/vault/src/lib.rs#L265) | `ApprovalTtlTooHigh`              | Owner        | Owner |
+| [46](../neurowealth-vault/contracts/vault/src/lib.rs#L267) | `DexPoolNotConfigured`            | Owner        | Agent |
+| [47](../neurowealth-vault/contracts/vault/src/lib.rs#L269) | `InvalidStrategy`                 | User         | User |
+| [48](../neurowealth-vault/contracts/vault/src/lib.rs#L276) | `TimelockAlreadyPending`          | Owner        | Owner |
+| [49](../neurowealth-vault/contracts/vault/src/lib.rs#L278) | `NoTimelockPending`               | Owner        | Owner |
+| [50](../neurowealth-vault/contracts/vault/src/lib.rs#L280) | `TimelockNotExpired`              | Owner        | Owner |
+| [62](../neurowealth-vault/contracts/vault/src/lib.rs#L282) | `DeployerCannotBeZeroAddress`     | System       | — |
+| [63](../neurowealth-vault/contracts/vault/src/lib.rs#L284) | `OwnerCannotBeZeroAddress`        | System       | — |
+| [64](../neurowealth-vault/contracts/vault/src/lib.rs#L286) | `AgentCannotBeZeroAddress`        | System       | — |
+| [65](../neurowealth-vault/contracts/vault/src/lib.rs#L288) | `UsdcTokenCannotBeZeroAddress`    | System       | — |
+| [66](../neurowealth-vault/contracts/vault/src/lib.rs#L290) | `MaximumDepositExceedsCeiling`    | Owner        | Owner |
+| [67](../neurowealth-vault/contracts/vault/src/lib.rs#L292) | `MigrationPaused`                 | Owner        | User |
+| [68](../neurowealth-vault/contracts/vault/src/lib.rs#L294) | `InvalidMigrationTarget`          | Owner        | User |
+| [69](../neurowealth-vault/contracts/vault/src/lib.rs#L296) | `NoSharesToMigrate`               | User         | User |
+| [70](../neurowealth-vault/contracts/vault/src/lib.rs#L298) | `SharesAlreadyLocked`             | User         | User |
+| [71](../neurowealth-vault/contracts/vault/src/lib.rs#L300) | `LockPeriodNotEnded`              | User         | User |
+| [72](../neurowealth-vault/contracts/vault/src/lib.rs#L302) | `InvalidLockDuration`             | User         | User |
+| [73](../neurowealth-vault/contracts/vault/src/lib.rs#L304) | `InsufficientUnlockedShares`      | User         | User |
+| [74](../neurowealth-vault/contracts/vault/src/lib.rs#L306) | `EmergencyWithdrawalNotAllowed`   | User         | User |
+| [75](../neurowealth-vault/contracts/vault/src/lib.rs#L308) | `HoldingPeriodNotElapsed`         | User         | User |
+| [76](../neurowealth-vault/contracts/vault/src/lib.rs#L310) | `InvalidHoldingPeriod`            | Owner        | Owner |
+| [77](../neurowealth-vault/contracts/vault/src/lib.rs#L314) | [`InvalidAllocation`](../neurowealth-vault/contracts/vault/src/lib.rs#L314) / `RateLimitExceeded`          | Agent / User | Agent/User |
+| [78](../neurowealth-vault/contracts/vault/src/lib.rs#L316) | [`MultiProtocolNotEnabled`](../neurowealth-vault/contracts/vault/src/lib.rs#L316) / `InvalidRateLimitCategory` | Agent / Owner | Agent/Owner |
+| [79](../neurowealth-vault/contracts/vault/src/lib.rs#L318) | [`MultiProtocolEnabledError`](../neurowealth-vault/contracts/vault/src/lib.rs#L318) / `InvalidRateLimitConfig` | Agent / Owner | Agent/Owner |
+| [80](../neurowealth-vault/contracts/vault/src/lib.rs#L327) | `BatchSizeExceeded`               | User         | User |
+| [81](../neurowealth-vault/contracts/vault/src/lib.rs#L329) | `ProtocolAdapterNotConfigured`    | Owner        | Agent |
+| [82](../neurowealth-vault/contracts/vault/src/lib.rs#L331) | `ProtocolNotWhitelisted`          | Owner        | Agent |
 
 ---
 
@@ -1119,7 +1121,7 @@ zero address.
 
 ## Gap in Error Codes
 
-Codes 26, 27 are reserved in the `ERROR_STYLE_GUIDE.md` legacy table
+Codes 26 and 27 from older documentation
 (`MinimumDepositTooLow` and `MaximumDepositBelowMinimum`) but are not
 currently active enum variants in the contract. They are implemented as
 associated constants aliased to `InvalidStrategy` (code 47) and do not

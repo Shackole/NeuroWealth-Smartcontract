@@ -73,9 +73,24 @@ export function parseAgentState(raw: unknown): AgentState | null {
     );
     return null;
   }
-  if (typeof candidate.savedAt !== 'number' || typeof candidate.lastLedger !== 'number') {
-    return null;
+  const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+  const scheduler = candidate.scheduler;
+  const metrics = candidate.metrics;
+  if (!finite(candidate.savedAt) || candidate.savedAt < 0 || !Number.isInteger(candidate.lastLedger) || candidate.lastLedger! < 0) return null;
+  if (candidate.lastRebalanceAt !== null && !finite(candidate.lastRebalanceAt)) return null;
+  if (!scheduler || typeof scheduler.interval !== 'string' || scheduler.interval.trim() === '' ||
+      (scheduler.lastRunAt !== null && !finite(scheduler.lastRunAt)) ||
+      !Number.isInteger(scheduler.consecutiveFailures) || scheduler.consecutiveFailures < 0) return null;
+  if (!metrics || !finite(metrics.tvl) || metrics.tvl < 0 || !finite(metrics.apy) || !Array.isArray(metrics.allocations)) return null;
+  let allocationTotal = 0;
+  const seenProtocols = new Set<string>();
+  for (const allocation of metrics.allocations) {
+    if (!allocation || typeof allocation.protocol !== 'string' || allocation.protocol.trim() === '' ||
+        seenProtocols.has(allocation.protocol) || !finite(allocation.amount) || allocation.amount < 0) return null;
+    seenProtocols.add(allocation.protocol);
+    allocationTotal += allocation.amount;
   }
+  if (Math.abs(allocationTotal - metrics.tvl) > Math.max(1e-8, Math.abs(metrics.tvl) * 1e-9)) return null;
   return {
     ...(candidate.artifactVersion === STATE_BACKUP_ARTIFACT_VERSION
       ? { artifactVersion: STATE_BACKUP_ARTIFACT_VERSION }
@@ -83,16 +98,16 @@ export function parseAgentState(raw: unknown): AgentState | null {
     version: candidate.version,
     savedAt: candidate.savedAt,
     lastLedger: candidate.lastLedger,
-    lastRebalanceAt: candidate.lastRebalanceAt ?? null,
+    lastRebalanceAt: candidate.lastRebalanceAt,
     scheduler: {
-      interval: candidate.scheduler?.interval ?? '4h',
-      lastRunAt: candidate.scheduler?.lastRunAt ?? null,
-      consecutiveFailures: candidate.scheduler?.consecutiveFailures ?? 0,
+      interval: scheduler.interval,
+      lastRunAt: scheduler.lastRunAt,
+      consecutiveFailures: scheduler.consecutiveFailures,
     },
     metrics: {
-      tvl: candidate.metrics?.tvl ?? 0,
-      apy: candidate.metrics?.apy ?? 0,
-      allocations: candidate.metrics?.allocations ?? [],
+      tvl: metrics.tvl,
+      apy: metrics.apy,
+      allocations: metrics.allocations.map(({ protocol, amount }) => ({ protocol, amount })),
     },
   };
 }

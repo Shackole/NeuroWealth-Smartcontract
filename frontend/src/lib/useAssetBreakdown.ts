@@ -21,7 +21,7 @@ const SCALE = 10 ** DECIMAL_PLACES;
 async function fetcher(url: string): Promise<AssetBreakdownData> {
   const res = await fetch(url, { cache: 'no-store' });
   if (!res.ok) throw new Error(`Asset breakdown fetch failed: ${res.status}`);
-  const json = await res.json() as { idle: string; deployed: string; updatedAt?: string };
+  const json = await res.json() as { idle: string; deployed: string; updatedAt?: string; stale?: boolean };
   const idle = BigInt(json.idle);
   const deployed = BigInt(json.deployed);
   return {
@@ -30,7 +30,7 @@ async function fetcher(url: string): Promise<AssetBreakdownData> {
     total: (Number(idle) + Number(deployed)) / SCALE,
     raw: { idle, deployed },
     updatedAt: json.updatedAt ?? null,
-    source: res.headers.get('X-Breakdown-Source') ?? 'Soroban vault RPC',
+    source: json.stale ? 'Cached vault snapshot' : 'Soroban vault RPC',
   };
 }
 

@@ -56,6 +56,23 @@ trap cleanup EXIT
 # Step 1: pg_dump
 # ---------------------------------------------------------------------------
 log "Starting pg_dump → ${BACKUP_PATH}"
+if [[ "$S3_PREFIX" == staging-sanitized/* ]]; then
+  pg_dump() {
+    if [[ -n "${PGDUMP_EXTRA_OPTS:-}" ]]; then
+      echo "Sanitized staging snapshots require a full dump" >&2
+      return 2
+    fi
+    local output_path=""
+    for arg in "$@"; do
+      case "$arg" in --file=*) output_path="${arg#--file=}" ;; esac
+    done
+    if [[ -z "$output_path" ]]; then
+      echo "Sanitized staging snapshots require a dump output path" >&2
+      return 2
+    fi
+    bash "$(dirname "$0")/snapshot-staging.sh" "$output_path"
+  }
+fi
 pg_dump \
   --no-password \
   --format=custom \
@@ -63,6 +80,7 @@ pg_dump \
   ${PGDUMP_EXTRA_OPTS:-} \
   "${DATABASE_URL}" \
   --file="${BACKUP_PATH}"
+COMPRESSED_BYTES=$(wc -c < "$BACKUP_PATH")
 log "pg_dump complete. Size: $(du -sh "${BACKUP_PATH}" | cut -f1)"
 
 # ---------------------------------------------------------------------------
@@ -87,6 +105,9 @@ rm -f "${BACKUP_PATH}"
 S3_KEY="${S3_PREFIX}${ENCRYPTED_FILENAME}"
 S3_URI="s3://${BACKUP_S3_BUCKET}/${S3_KEY}"
 
+if [[ "$S3_PREFIX" == staging-sanitized/* ]]; then
+  aws s3 cp --region "$AWS_REGION" "$BACKUP_PATH.counts.json" "$S3_URI.counts.json"
+fi
 log "Uploading to ${S3_URI}"
 aws s3 cp \
   --region "${AWS_REGION}" \
@@ -133,6 +154,15 @@ cat > "${HEALTH_JSON}" <<EOF
   "status": "ok"
 }
 EOF
+
+# Only verified uploads contribute to the rolling history. A missing beacon
+# is normal on the first run or when upgrading from the old beacon format.
+previous="$TMPDIR/previous.json"
+if ! aws s3 cp --region "$AWS_REGION" \
+    "s3://${BACKUP_S3_BUCKET}/${S3_PREFIX}backup-health.json" "$previous" 2>/dev/null; then
+  log "Previous health beacon unavailable, starting new size history"
+fi
+python3 "$(dirname "$0")/record-size.py" "$previous" "$HEALTH_JSON" "$COMPRESSED_BYTES"
 
 aws s3 cp \
   --region "${AWS_REGION}" \

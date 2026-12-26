@@ -3,7 +3,7 @@ import { evaluateYield } from './yieldComparison';
 import { processEventForAlerts } from './alertEngine';
 import logger from './logger';
 import { setListenerHealth } from './healthState';
-import { eventRequestPosition } from './eventCursor';
+import { CheckpointAheadError, checkpointExceedsLedger, eventRequestPosition } from './eventCursor';
 import { withRetry } from './retry';
 import { rpcCall, getRpcServer } from './rpcClient';
 import {
@@ -92,6 +92,24 @@ export async function startEventListener(checkpointLedger?: number) {
     transportFailed = false;
     try {
       if (startLedger === undefined) startLedger = await initialize();
+
+      // Guard: if a restored checkpoint exceeds the connected endpoint's
+      // latest ledger the range request would be invalid. Skip this cycle
+      // without touching persisted state; polling resumes when the endpoint
+      // catches up.
+      const latestKnown = await transport(() => withRetry(
+        () => rpcCall((server) => server.getLatestLedger()),
+        'getLatestLedger (checkpoint guard)',
+      ));
+      observeEventLedger(latestKnown.sequence);
+      if (checkpointExceedsLedger(startLedger, latestKnown.sequence)) {
+        logger.warn(
+          { checkpoint: startLedger, latestLedger: latestKnown.sequence },
+          new CheckpointAheadError(startLedger, latestKnown.sequence).message,
+        );
+        return;
+      }
+
       const windowStart = startLedger;
       const fetchPage = (cursor?: string) => transport(async () => {
         const page = await withRetry(

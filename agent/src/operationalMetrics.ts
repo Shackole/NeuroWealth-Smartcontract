@@ -47,6 +47,7 @@ const yieldSkipCounts = {
   submission_outcome_uncertain: 0, // Reconciliation could not confirm submission.
   rebalance_submission_failed: 0, // Submission returned an error.
   evaluation_failed: 0, // Evaluation threw before returning a decision.
+  mixed_network_observations: 0, // Observations from different networks — issue #1003.
 };
 
 export type YieldSkipReason = keyof typeof yieldSkipCounts;
@@ -61,6 +62,13 @@ const events = {
   lastCheckpointTimestamp: 0,
   processingFailures: 0,
 };
+
+// Zero means no confirmed harvest has completed in this process.
+let lastConfirmedHarvestTimestampSeconds = 0;
+
+export function recordConfirmedHarvest(timestampMs: number): void {
+  lastConfirmedHarvestTimestampSeconds = timestampMs / 1000;
+}
 
 function escapeLabel(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/"/g, '\\"');
@@ -107,6 +115,10 @@ export function recordEventProcessingFailure(): void {
 }
 
 export function renderOperationalMetrics(): string {
+  const hasConfirmedHarvest = lastConfirmedHarvestTimestampSeconds > 0;
+  const harvestAge = hasConfirmedHarvest
+    ? Math.max(0, Date.now() / 1000 - lastConfirmedHarvestTimestampSeconds)
+    : 0;
   const checkpointAge = events.lastCheckpointTimestamp > 0
     ? Math.max(0, Date.now() / 1000 - events.lastCheckpointTimestamp)
     : 1_000_000_000;
@@ -117,7 +129,7 @@ export function renderOperationalMetrics(): string {
     '# HELP neurowealth_queue_pending_jobs Waiting and delayed transaction jobs.',
     '# TYPE neurowealth_queue_pending_jobs gauge',
     `neurowealth_queue_pending_jobs{${labels},queue_name="transactions"} ${queue.pending}`,
-    '# HELP neurowealth_queue_oldest_pending_age_seconds Age of the oldest pending financial job.',
+    '# HELP neurowealth_queue_oldest_pending_age_seconds Age of the oldest waiting financial job; zero when none are waiting.',
     '# TYPE neurowealth_queue_oldest_pending_age_seconds gauge',
     `neurowealth_queue_oldest_pending_age_seconds{${labels},queue_name="transactions"} ${queue.oldestPendingAgeSeconds}`,
     '# HELP neurowealth_queue_active_workers Number of active transaction jobs (worker concurrency is five).',
@@ -154,6 +166,15 @@ export function renderOperationalMetrics(): string {
     '# HELP neurowealth_event_listener_processing_failures_total Event processing failures.',
     '# TYPE neurowealth_event_listener_processing_failures_total counter',
     `neurowealth_event_listener_processing_failures_total{${labels}} ${events.processingFailures}`,
+    '# HELP neurowealth_harvest_last_confirmed_timestamp_seconds Unix timestamp of the last confirmed harvest, or zero if unknown.',
+    '# TYPE neurowealth_harvest_last_confirmed_timestamp_seconds gauge',
+    `neurowealth_harvest_last_confirmed_timestamp_seconds{${labels}} ${lastConfirmedHarvestTimestampSeconds}`,
+    '# HELP neurowealth_harvest_last_confirmed_age_seconds Age of the last confirmed harvest; zero when unknown (check the known gauge).',
+    '# TYPE neurowealth_harvest_last_confirmed_age_seconds gauge',
+    `neurowealth_harvest_last_confirmed_age_seconds{${labels}} ${harvestAge}`,
+    '# HELP neurowealth_harvest_has_confirmed_completion Whether any harvest has completed successfully.',
+    '# TYPE neurowealth_harvest_has_confirmed_completion gauge',
+    `neurowealth_harvest_has_confirmed_completion{${labels}} ${hasConfirmedHarvest ? 1 : 0}`,
   ];
   lines.push(
     '# HELP neurowealth_yield_skips_total Yield checks skipped by decision reason.',
