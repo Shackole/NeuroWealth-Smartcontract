@@ -9,6 +9,8 @@ import { useWalletStore } from '@/lib/walletStore';
 
 interface TransactionHistoryProps {
   transactions: TransactionRecord[];
+  hasMore?: boolean;
+  onLoadMore?: () => void;
 }
 
 const ROWS_PER_PAGE = 20;
@@ -113,7 +115,7 @@ function exportToCSV(transactions: TransactionRecord[]): void {
   setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-export const TransactionHistory: React.FC<TransactionHistoryProps> = ({ transactions }) => {
+export const TransactionHistory: React.FC<TransactionHistoryProps> = ({ transactions, hasMore = false, onLoadMore }) => {
   const [display, setDisplay] = useState({ locale: 'en', timeZone: 'UTC' });
   useEffect(() => {
     const { locale, timeZone } = Intl.DateTimeFormat().resolvedOptions();
@@ -416,14 +418,17 @@ export const TransactionHistory: React.FC<TransactionHistoryProps> = ({ transact
       <p role="status" aria-atomic="true" className="mt-3 text-xs text-slate-400">
         Showing {visibleCount} of {filteredTransactions.length} activity rows.
       </p>
-      {visibleCount < filteredTransactions.length && (
+      {(visibleCount < filteredTransactions.length || hasMore) && (
         <button
           type="button"
           aria-controls={tableId}
-          onClick={loadMore}
+          onClick={() => {
+            if (visibleCount < filteredTransactions.length) loadMore();
+            else onLoadMore?.();
+          }}
           className="mt-2 min-h-[44px] rounded-lg bg-emerald-500/10 px-4 text-sm font-medium text-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
         >
-          Load more activity
+          {visibleCount < filteredTransactions.length ? 'Load more activity' : 'Load more transactions'}
         </button>
       )}
 
