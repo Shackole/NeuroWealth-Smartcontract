@@ -1,82 +1,91 @@
 'use client';
 
-import useSWR from 'swr';
+import { useEffect, useState } from 'react';
 import type { ApyData } from '@/app/api/apy/route';
 
-/** How often SWR re-fetches APY data (5 minutes = 300 000 ms) */
 const REFRESH_INTERVAL_MS = 300_000;
-
-async function fetcher(url: string): Promise<ApyData> {
-  const res = await fetch(url, { cache: 'no-store' });
-  if (!res.ok) {
-    throw new Error(`APY fetch failed: ${res.status}`);
-  }
-  return res.json();
-}
-
-export interface UseApyDataResult {
-  /** Blend protocol APY (percentage) */
-  blend: number;
-  /** DEX liquidity pool APY (percentage) */
-  dex: number;
-  /** Currently active vault APY (percentage) */
-  current: number;
-  /** ISO-8601 timestamp of when the data was last refreshed */
-  updatedAt: string | null;
-  /** True while the first fetch is in-flight */
-  isLoading: boolean;
-  /** True when SWR is re-validating in the background */
-  isValidating: boolean;
-  /** Network or parse error, if any */
-  error: Error | null;
-  /** Manually trigger an immediate re-fetch */
-  refresh: () => void;
-}
-
 const DEFAULT_APY: Omit<ApyData, 'updatedAt'> = {
   blend: 5.2,
   dex: 9.1,
   current: 8.4,
 };
 
-/**
- * Fetches real-time APY data from /api/apy and auto-refreshes every 5 minutes.
- *
- * - SWR keeps the last-known data visible while re-validating (stale-while-revalidate).
- * - If the backend is unreachable, the cached value is preserved and `error` is set.
- *
- * @example
- * ```tsx
- * const { current, blend, dex, updatedAt, isLoading } = useApyData();
- * ```
- */
+interface Snapshot {
+  data?: ApyData;
+  error?: Error;
+  pending: boolean;
+}
+
+export interface UseApyDataResult {
+  blend: number;
+  dex: number;
+  current: number;
+  updatedAt: string | null;
+  isLoading: boolean;
+  isValidating: boolean;
+  error: Error | null;
+  refresh: () => void;
+}
+
+async function fetchApy(signal: AbortSignal): Promise<ApyData> {
+  const response = await fetch('/api/apy', { signal, cache: 'no-store' });
+  if (!response.ok) throw new Error(`APY fetch failed: ${response.status}`);
+  if (response.headers.get('X-Data-Freshness') === 'stale') {
+    throw new Error('APY data is stale; keeping the last verified value.');
+  }
+  const data = await response.json() as ApyData;
+  if (![data.blend, data.dex, data.current].every(Number.isFinite) ||
+      !Number.isFinite(Date.parse(data.updatedAt))) {
+    throw new Error('Invalid APY response');
+  }
+  return data;
+}
+
+/** Keeps the last verified APY visible, cancels obsolete requests, and retries transient failures. */
 export function useApyData(): UseApyDataResult {
-  const { data, error, isLoading, isValidating, mutate } = useSWR<ApyData>(
-    '/api/apy',
-    fetcher,
-    {
-      refreshInterval: REFRESH_INTERVAL_MS,
-      // Show stale data while revalidating — never flash a blank screen
-      revalidateOnFocus: false,
-      // Keep previous value while background-fetching
-      keepPreviousData: true,
-      // On network error, keep the stale value in `data`
-      onErrorRetry: (err, _key, _cfg, revalidate, { retryCount }) => {
-        // Exponential back-off capped at 60 s; stop after 5 retries
-        if (retryCount >= 5) return;
-        setTimeout(() => revalidate({ retryCount }), Math.min(1000 * 2 ** retryCount, 60_000));
-      },
+  const [revision, refresh] = useState(0);
+  const [snapshot, setSnapshot] = useState<Snapshot>({ pending: true });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    async function request(attempt = 0) {
+      setSnapshot(previous => ({ ...previous, pending: true, error: undefined }));
+      try {
+        const data = await fetchApy(signal);
+        if (!active || signal.aborted) return;
+        setSnapshot({ data, pending: false });
+        timer = setTimeout(() => { void request(); }, REFRESH_INTERVAL_MS);
+      } catch (cause) {
+        if (!active || signal.aborted) return;
+        if (attempt < 2) {
+          timer = setTimeout(() => { void request(attempt + 1); }, 1000 * 2 ** attempt);
+          return;
+        }
+        const error = cause instanceof Error ? cause : new Error('APY unavailable');
+        setSnapshot(previous => ({ ...previous, pending: false, error }));
+      }
     }
-  );
+
+    void request();
+    return () => {
+      active = false;
+      controller.abort();
+      if (timer) clearTimeout(timer);
+    };
+  }, [revision]);
 
   return {
-    blend: data?.blend ?? DEFAULT_APY.blend,
-    dex: data?.dex ?? DEFAULT_APY.dex,
-    current: data?.current ?? DEFAULT_APY.current,
-    updatedAt: data?.updatedAt ?? null,
-    isLoading,
-    isValidating,
-    error: error ?? null,
-    refresh: () => mutate(),
+    blend: snapshot.data?.blend ?? DEFAULT_APY.blend,
+    dex: snapshot.data?.dex ?? DEFAULT_APY.dex,
+    current: snapshot.data?.current ?? DEFAULT_APY.current,
+    updatedAt: snapshot.data?.updatedAt ?? null,
+    isLoading: snapshot.pending && !snapshot.data,
+    isValidating: snapshot.pending,
+    error: snapshot.error ?? null,
+    refresh: () => refresh(value => value + 1),
   };
 }
