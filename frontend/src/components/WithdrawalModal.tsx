@@ -1,7 +1,8 @@
 'use client';
 
 import { formatUnitsToAmount, parseAmountToUnits } from '@/lib/amountCodec';
-import { previewWithdrawShares } from '@/lib/vaultHelpers';
+import { executeWithdrawal, previewWithdrawShares } from '@/lib/vaultHelpers';
+import { useVaultActivity } from '@/lib/vaultActivity';
 import { AssetAmountInput } from '@/components/AssetAmountInput';
 
 import React, { useState, useCallback } from 'react';
@@ -54,6 +55,8 @@ const WithdrawalForm: React.FC<WithdrawalModalProps> = ({
   const [previewShares, setPreviewShares] = useState(0n);
   const [txHash, setTxHash] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string>('');
+  const beginActivity = useVaultActivity((state) => state.begin);
+  const updateActivity = useVaultActivity((state) => state.update);
 
   const available = readUnits(balance);
   const units = readUnits(amount);
@@ -88,40 +91,39 @@ const WithdrawalForm: React.FC<WithdrawalModalProps> = ({
 
     setStep('processing');
     setErrorMsg('');
+    const activityId = beginActivity({
+      wallet: userPublicKey,
+      operation: isWithdrawAll ? 'Withdraw all' : 'Withdraw',
+      amount: Number(amount),
+      network: process.env.NEXT_PUBLIC_STELLAR_NETWORK || 'testnet',
+      message: 'Transaction submitted; waiting for ledger confirmation.',
+    });
 
     try {
-      // Build Soroban XDR for either withdraw(user, amount) or withdraw_all(user)
-      const fnName = isWithdrawAll ? 'withdraw_all' : 'withdraw';
-      const mockXdr = `AAAAAgAAAAD...SorobanVault.${fnName}(${userPublicKey.slice(0, 8)}...)...`;
-
-      const signed = await signWithFreighter(mockXdr);
-      if (!signed) throw new Error('Transaction signing was rejected.');
-
-      // Simulate Stellar ledger confirmation (~3-5 s)
-      await new Promise<void>((res) => setTimeout(res, 2500));
-
-      const hash = `0x${Array.from({ length: 64 }, () =>
-        Math.floor(Math.random() * 16).toString(16)
-      ).join('')}`;
-      setTxHash(hash);
-
-      // Optimistic dashboard update: reflect new balance immediately
-      const newBalance = formatUnitsToAmount(available >= units ? available - units : 0n);
-      onSuccess?.(newBalance);
-
+      const result = await executeWithdrawal(userPublicKey, units, isWithdrawAll);
+      setTxHash(result.txHash);
       setStep('success');
-      if (newBalance !== null) {
+      updateActivity(activityId, {
+        stage: 'confirmed',
+        hash: result.txHash,
+        message: result.newBalance === null
+          ? 'Confirmed on the ledger; the balance refresh is still unavailable.'
+          : 'Confirmed on the Stellar ledger.',
+      });
+      if (result.newBalance !== null) {
         try {
-          onSuccess?.(newBalance);
+          onSuccess?.(result.newBalance);
         } catch (error) {
           console.error('Could not refresh the confirmed balance', error);
         }
       }
     } catch (err: unknown) {
-      setErrorMsg(translateVaultError(err));
+      const message = translateVaultError(err);
+      setErrorMsg(message);
       setStep('error');
+      updateActivity(activityId, { stage: 'failed', message });
     }
-  }, [userPublicKey, isWithdrawAll, units, available, canProceed, onSuccess]);
+  }, [userPublicKey, isWithdrawAll, units, amount, canProceed, onSuccess, beginActivity, updateActivity]);
 
   const handleClose = () => {
     setStep('input');
