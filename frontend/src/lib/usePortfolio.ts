@@ -18,6 +18,7 @@ export interface PortfolioData {
   earnings: EarningsSummary;
   chartData: ChartDataPoint[];
   transactions: TransactionRecord[];
+  updatedAt: number;
 }
 
 const REFRESH_INTERVAL_MS = 30_000; // 30 seconds
@@ -28,7 +29,7 @@ async function fetchPortfolio(publicKey: string): Promise<Omit<PortfolioData, 't
     getEarningsSummary(publicKey),
     getPortfolioValueHistory(publicKey),
   ]);
-  return { vaultState, earnings, chartData };
+  return { vaultState, earnings, chartData, updatedAt: Date.now() };
 }
 
 const EMPTY_DATA: PortfolioData = {
@@ -36,6 +37,7 @@ const EMPTY_DATA: PortfolioData = {
   earnings: { today: 0, week: 0, month: 0 },
   chartData: [],
   transactions: [],
+  updatedAt: 0,
 };
 
 /**
@@ -64,6 +66,7 @@ export function usePortfolio(publicKey: string | null, network = 'unknown') {
   return {
     history,
     data: { ...(data ?? EMPTY_DATA), transactions: history.rows },
+    hasData: data !== undefined,
     isLoading,
     error: error as Error | undefined,
     refresh: () => mutate(),
