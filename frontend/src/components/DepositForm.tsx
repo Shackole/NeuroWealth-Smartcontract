@@ -49,6 +49,7 @@ import {
 } from '@/lib/vaultHelpers';
 import { TransactionIdentity } from './TransactionIdentity';
 import { useWalletStore } from '@/lib/walletStore';
+import { useVaultActivity } from '@/lib/vaultActivity';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -378,6 +379,8 @@ const NetworkDepositForm: React.FC<DepositFormProps> = ({
   onDepositSuccess,
 }) => {
   const currentWalletKey = useWalletStore((state) => state.publicKey);
+  const beginActivity = useVaultActivity((state) => state.begin);
+  const updateActivity = useVaultActivity((state) => state.update);
   // Form
   const {
     register,
@@ -489,6 +492,13 @@ const NetworkDepositForm: React.FC<DepositFormProps> = ({
 
     const amount = watchedAmount;
     const strategy = watchedStrategy;
+    const activityId = beginActivity({
+      wallet: userPublicKey,
+      operation: `Deposit · ${strategy}`,
+      amount: Number(amount),
+      network: stellarConfig.network,
+      message: 'Transaction submitted; waiting for ledger confirmation.',
+    });
 
     let progressInterval: ReturnType<typeof setInterval> | undefined;
     try {
@@ -507,11 +517,18 @@ const NetworkDepositForm: React.FC<DepositFormProps> = ({
 
       setDepositResult(result);
       setView('success');
+      updateActivity(activityId, {
+        stage: 'confirmed',
+        message: 'Confirmed on the Stellar ledger.',
+        hash: result.depositHash,
+      });
       onDepositSuccess?.();
     } catch (err) {
       clearInterval(progressInterval);
-      setErrorMessage(humanizeError(err));
+      const message = humanizeError(err);
+      setErrorMessage(message);
       setView('error');
+      updateActivity(activityId, { stage: 'failed', message });
     }
   };
 
