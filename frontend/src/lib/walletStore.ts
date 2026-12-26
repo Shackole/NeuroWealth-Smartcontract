@@ -2,22 +2,22 @@
 
 import { stellarConfig } from '@/lib/stellarConfig';
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
 
 export type NetworkType = 'testnet' | 'mainnet' | 'unknown';
 
 export interface WalletState {
   publicKey: string | null;
   network: NetworkType;
+  revision: number;
   xlmBalance: string | null;
   isConnecting: boolean;
   isFreighterInstalled: boolean;
   networkMismatch: boolean;
   error: string | null;
 
-  setPublicKey: (key: string | null) => void;
+  setPublicKey: (key: string | null, network?: NetworkType) => void;
   setNetwork: (network: NetworkType) => void;
-  setXlmBalance: (balance: string | null) => void;
+  setXlmBalance: (balance: string | null, revision?: number) => void;
   setIsConnecting: (val: boolean) => void;
   setIsFreighterInstalled: (val: boolean) => void;
   setNetworkMismatch: (val: boolean) => void;
@@ -60,10 +60,12 @@ export const useWalletStore = create<WalletState>()(
           error: null,
         }),
     }),
-    {
-      name: 'neurowealth-wallet',
-      // Only persist the last-used address as a hint for auto-reconnect
-      partialize: (state) => ({ publicKey: state.publicKey }),
-    }
-  )
-);
+  setNetwork: (network) => get().setPublicKey(get().publicKey, network),
+  setXlmBalance: (xlmBalance, revision = get().revision) =>
+    set((state) => state.publicKey && state.revision === revision ? { xlmBalance } : state),
+  setIsConnecting: (isConnecting) => set({ isConnecting }),
+  setIsFreighterInstalled: (isFreighterInstalled) => set({ isFreighterInstalled }),
+  setNetworkMismatch: (networkMismatch) => set({ networkMismatch }),
+  setError: (error) => set({ error }),
+  disconnect: () => get().setPublicKey(null),
+}));

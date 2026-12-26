@@ -2,6 +2,9 @@
 
 import { stellarConfig } from '@/lib/stellarConfig';
 import React, { useState } from 'react';
+import { SWRConfig } from 'swr';
+import { useWalletStore } from '@/lib/walletStore';
+import { usePortfolio } from '@/lib/usePortfolio';
 import { Header } from '@/components/Header';
 import { BalanceCard } from '@/components/BalanceCard';
 import { EarningsCard } from '@/components/EarningsCard';
@@ -11,59 +14,38 @@ import { ActionModal } from '@/components/ActionModal';
 import { StrategyComparison } from '@/components/StrategyComparison';
 
 export default function DashboardViewPage() {
-  const [publicKey, setPublicKey] = useState<string | null>('GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5');
+  const { publicKey, network, networkMismatch, revision } = useWalletStore();
+  return (
+    <div className="min-h-screen bg-[#080b11] text-slate-100 flex flex-col justify-between">
+      <Header />
+      {publicKey && network !== 'unknown' && !networkMismatch ? (
+        <SWRConfig key={revision} value={{ provider: () => new Map() }}>
+          <Portfolio publicKey={publicKey} network={network} />
+        </SWRConfig>
+      ) : (
+        <main id="main-content" role="status" className="p-8">
+          {publicKey ? 'Waiting for the configured wallet network.' : 'Connect your wallet to view your portfolio.'}
+        </main>
+      )}
+    </div>
+  );
+}
+
+function Portfolio({ publicKey, network }: { publicKey: string; network: string }) {
+  const { data, isLoading, error } = usePortfolio(publicKey, network);
+  const { vaultState, earnings, chartData, transactions } = data;
   const [modalType, setModalType] = useState<'deposit' | 'withdraw'>('deposit');
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
 
-  const vaultState = {
-    balance: 100.25,
-    strategy: 'Balanced' as const,
-    exchangeRate: 1.042,
-    apy: 8.4,
-  };
-
-  const earnings = {
-    today: 0.23,
-    week: 1.61,
-    month: 6.95,
-  };
-
-  const chartData = [
-    { date: '2026-07-26 UTC', value: 95.0, yield: 1.85, apyBps: 810 },
-    { date: '2026-07-27 UTC', value: 97.2, yield: 4.12, apyBps: 830 },
-    { date: '2026-07-28 UTC', value: 100.25, yield: 6.95, apyBps: 840 },
-  ];
-
-  const transactions = [
-    {
-      id: 'tx-1',
-      type: 'deposit' as const,
-      amount: 50.0,
-      timestamp: new Date().toISOString(),
-      status: 'confirmed' as const,
-      txHash: '0x1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b',
-    },
-    {
-      id: 'tx-2',
-      type: 'yield' as const,
-      amount: 0.25,
-      timestamp: new Date().toISOString(),
-      status: 'confirmed' as const,
-    },
-  ];
+  if (error) return <main role="alert">Unable to load this portfolio.</main>;
+  if (isLoading) return <main role="status">Loading portfolio…</main>;
 
   return (
-    <div className="min-h-screen bg-[#080b11] text-slate-100 flex flex-col justify-between">
-      <Header
-        publicKey={publicKey}
-        onConnect={() => setPublicKey('GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5')}
-        onDisconnect={() => setPublicKey(null)}
-      />
-
+    <>
       <main id="main-content" className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 flex-1">
         <header className="space-y-2">
           <h1 className="text-3xl font-extrabold tracking-tight text-white">Dashboard</h1>
-          <p className="text-slate-400">View your active yield strategies, portfolio balance, and performance metrics.</p>
+          <p className="text-slate-400">Preview with sample USDC balances and activity. Amounts are illustrative.</p>
         </header>
 
         <section aria-labelledby="portfolio-summary-heading" className="space-y-4">
@@ -119,6 +101,6 @@ export default function DashboardViewPage() {
           exchangeRate={vaultState.exchangeRate}
         />
       )}
-    </div>
+    </>
   );
 }

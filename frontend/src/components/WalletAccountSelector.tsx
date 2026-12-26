@@ -110,7 +110,7 @@ export const WalletAccountSelector: React.FC<WalletAccountSelectorProps> = ({
 
   const handleSelect = (account: WalletAccountIdentity, triggeredBy: 'keyboard' | 'touch' | 'mouse') => {
     setSelectedId(account.id);
-    setStorePublicKey(account.publicKey);
+    setStorePublicKey(account.publicKey, account.network);
     if (onSelectAccount) {
       onSelectAccount(account);
     }

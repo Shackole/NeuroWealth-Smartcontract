@@ -30,3 +30,16 @@ describe('wallet account context', () => {
     expect(state.networkMismatch).toBe(false);
   });
 });
+
+it('rejects an XLM response from an earlier session for the same address', () => {
+  const wallet = useWalletStore.getState();
+  wallet.setPublicKey('GACCOUNTONE', 'testnet');
+  const previous = useWalletStore.getState().revision;
+  wallet.setNetwork('mainnet');
+  expect(useWalletStore.getState().xlmBalance).toBeNull();
+  wallet.disconnect();
+  wallet.setPublicKey('GACCOUNTONE', 'testnet');
+  wallet.setXlmBalance('7');
+  wallet.setXlmBalance('100', previous);
+  expect(useWalletStore.getState().xlmBalance).toBe('7');
+});

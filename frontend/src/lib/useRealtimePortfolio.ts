@@ -278,6 +278,6 @@ export function useRealtimePortfolio(options: UseRealtimePortfolioOptions = {}) 
     }),
     events: isContextCurrent ? events : [],
     disconnect,
-    reconnect: connectWebSocket,
+    reconnect: () => { if (accountAddress && network !== 'unknown') connectWebSocket(); },
   };
 }
