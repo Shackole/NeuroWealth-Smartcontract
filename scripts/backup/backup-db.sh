@@ -71,6 +71,7 @@ else
     "${DATABASE_URL}" \
     --file="${BACKUP_PATH}"
 fi
+COMPRESSED_BYTES=$(wc -c < "$BACKUP_PATH")
 log "pg_dump complete. Size: $(du -sh "${BACKUP_PATH}" | cut -f1)"
 
 # ---------------------------------------------------------------------------
