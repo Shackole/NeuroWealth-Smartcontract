@@ -32,17 +32,28 @@ export default function DashboardViewPage() {
 }
 
 function Portfolio({ publicKey, network }: { publicKey: string; network: string }) {
-  const { data, isLoading, error, history } = usePortfolio(publicKey, network);
+  const { data, hasData, isLoading, error, history, refresh } = usePortfolio(publicKey, network);
   const { vaultState, earnings, chartData, transactions } = data;
   const [modalType, setModalType] = useState<'deposit' | 'withdraw'>('deposit');
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
 
-  if (error) return <main role="alert">Unable to load this portfolio.</main>;
-  if (isLoading) return <main role="status">Loading portfolio…</main>;
+  if (error && !hasData) return <main role="alert">Unable to load this portfolio.</main>;
+  if (isLoading && !hasData) return <main role="status">Loading portfolio…</main>;
 
   return (
     <>
       <main id="main-content" className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 flex-1">
+        {error && hasData && (
+          <p role="status" className="flex flex-wrap items-center gap-2 text-sm text-amber-400">
+            Showing the last saved portfolio snapshot from{' '}
+            <time dateTime={new Date(data.updatedAt).toISOString()}>
+              {new Date(data.updatedAt).toLocaleString()}
+            </time>
+            <button type="button" onClick={() => { void refresh(); }} className="underline">
+              Retry
+            </button>
+          </p>
+        )}
         <header className="space-y-2">
           <h1 className="text-3xl font-extrabold tracking-tight text-white">Dashboard</h1>
           <p className="text-slate-400">Preview with sample USDC balances and activity. Amounts are illustrative.</p>
