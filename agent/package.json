@@ -23,7 +23,7 @@
     "@opentelemetry/instrumentation": "^0.303.0",
     "@opentelemetry/instrumentation-http": "^0.303.0",
     "@opentelemetry/instrumentation-pg": "~0.80.0",
-    "@opentelemetry/resources": "^2.12.1",
+    "@opentelemetry/resources": "^3.2.0",
     "@opentelemetry/sdk-trace-node": "^2.11.0",
     "@opentelemetry/semantic-conventions": "^1.18.1",
     "@stellar/stellar-sdk": "^17.2.1",
