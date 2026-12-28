@@ -112,14 +112,14 @@ jobs:
 
       - name: Cache Rust build artifacts
         if: steps.rust-cache-key.outputs.key != ''
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/neurowealth-target
           key: ${{ steps.rust-cache-key.outputs.key }}
 
       - name: Cache Cargo dependency downloads
         if: steps.rust-cache-key.outputs.key != ''
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry/index/
