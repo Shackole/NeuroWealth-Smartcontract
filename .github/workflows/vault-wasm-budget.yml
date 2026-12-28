@@ -43,7 +43,7 @@ jobs:
           final="$RUNNER_TEMP/vault.optimized.wasm"
           wasm-opt --strip-target-features "$raw" -o "$final"
           python3 ../scripts/vault-sizes.py "$(git rev-parse HEAD)" "$raw" "$final" | tee vault-sizes.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: vault-sizes-${{ github.sha }}
           path: neurowealth-vault/vault-sizes.json
