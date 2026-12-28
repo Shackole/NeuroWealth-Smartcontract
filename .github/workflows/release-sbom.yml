@@ -68,7 +68,7 @@ jobs:
           gh release upload "$TAG" "${files[@]}" --clobber
 
       - name: Archive release SBOMs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-sboms-${{ github.sha }}
           path: |
